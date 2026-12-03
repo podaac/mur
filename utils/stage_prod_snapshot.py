@@ -27,6 +27,7 @@ import hashlib
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 from typing import Dict, List, Optional, Tuple
@@ -112,11 +113,33 @@ def rsync(args: List[str], dry_run=False):
         subprocess.run(cmd, check=True)
 
 
+def remote_has_snapshot(a, name: str) -> None:
+    """Fail with a readable message, not an rsync error, when the capture
+    host has no snapshot for this run date."""
+    root = a.snap_root.rstrip("/")
+    ssh = ["ssh", *(w for o in a.ssh_opt for w in shlex.split(o)), a.host]
+    q = shlex.quote
+    probe = (f"test -f {q(root)}/{q(name)}/run.json && echo OK || "
+             f"ls -1 {q(root)} 2>/dev/null")
+    out = subprocess.run([*ssh, probe], capture_output=True, text=True).stdout
+    if out.strip() == "OK":
+        return
+    have = [n for n in out.split() if n.isdigit() and len(n) == 8]
+    raise SystemExit(
+        f"{a.host}:{root}/{name}/run.json does not exist.\n"
+        f"  snapshots there: {', '.join(have) if have else 'none'}\n"
+        f"  Run capture_prod_run.py once --run-date ... --snap-root {root} "
+        f"on {a.host.split('@')[-1]} first (and check its exit status / "
+        f"log), or point --host / --snap-root at where it was written.")
+
+
 def cmd_pull(a):
     snap = LocalSnapshot(a.local, a.run_date)
     snap.dir.mkdir(parents=True, exist_ok=True)
     remote = f"{a.host}:{a.snap_root.rstrip('/')}"
     ssh = ["-e", "ssh " + " ".join(a.ssh_opt)] if a.ssh_opt else []
+    if not a.dry_run:
+        remote_has_snapshot(a, stamp(a.run_date))
     rsync([*ssh, f"{remote}/{stamp(a.run_date)}/", f"{snap.dir}/"], a.dry_run)
     run = snap.run
     if run.get("status") != "complete" and not a.allow_partial:

@@ -308,3 +308,11 @@ def test_only_the_real_run_counts_as_running():
     assert not cap._runs(["less", "nrtMRVA.py"], "nrtMRVA.py")
     assert not cap._runs(["/bin/tcsh", "-c", "/home/tmchin/cyc4/nrtMRVA.py >& log"], "nrtMRVA.py")
     assert not cap._runs(["bash", "-c", "echo nrtMRVA.py"], "nrtMRVA.py")
+
+
+def test_a_failed_manual_capture_exits_nonzero(monkeypatch, tmp_path):
+    def boom(args):
+        raise OSError("disk full")
+    monkeypatch.setattr(cap, "cmd_once", boom)
+    rc = cap.main(["once", "--run-date", "2026-11-23", "--snap-root", str(tmp_path)])
+    assert rc == 1

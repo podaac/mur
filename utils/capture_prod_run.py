@@ -1001,9 +1001,11 @@ def main(argv=None):
         return args.func(args)
     except SystemExit:
         raise
-    except Exception:  # never break the cron line
+    except Exception:
         log("capture failed:\n" + traceback.format_exc())
-        return 0
+        # watch runs from cron, which must never break; run by hand, a
+        # failure has to show in the exit status.
+        return 0 if args.func is cmd_watch else 1
 
 
 if __name__ == "__main__":

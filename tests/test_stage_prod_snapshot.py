@@ -8,6 +8,8 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "utils"))
 
@@ -84,3 +86,21 @@ def test_build_dry_run_needs_no_credentials(tmp_path, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert "case ready: s3://nasa-maap-mur-sst/regression/20261024/case.json" in out
+
+
+def test_pull_says_when_the_capture_host_has_no_snapshot(monkeypatch, tmp_path):
+    import subprocess as sp
+    import types
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return types.SimpleNamespace(stdout="20261120\n20261121\nlost+found\n", returncode=0)
+    monkeypatch.setattr(sp, "run", fake_run)
+    a = types.SimpleNamespace(host="me@capture-host", snap_root="/data1/me/", ssh_opt=["-p 22"],
+                              local=str(tmp_path), run_date=datetime.date(2026, 11, 23), dry_run=False,
+                              allow_partial=False)
+    with pytest.raises(SystemExit, match=r"(?s)20261123/run.json does not exist.*20261120, 20261121"):
+        stage.cmd_pull(a)
+    assert calls[0][:4] == ["ssh", "-p", "22", "me@capture-host"]
+    assert all(c[0] != "rsync" for c in calls)
