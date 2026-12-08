@@ -389,6 +389,64 @@ fi
 
 rm -rf "$scratch"
 
+# --- team buckets need explicit MAAP workspace credentials -----------------
+#
+# A DPS node's EC2 role cannot read a team bucket: every manifest fetch from
+# s3://nasa-maap-mur-sst failed HeadObject with 403. The fix mints workspace
+# credentials from MAAP_PGT and uses them for the buckets MAAP lists.
+
+scratch=$(mktemp -d)
+cat > "$scratch/fake_ws.py" <<'CREDEOF'
+import sys
+print("MINT " + " ".join(sys.argv[1:]), file=sys.stderr)
+print("export MUR_WS_AWS_ACCESS_KEY_ID=wskey")
+print("export MUR_WS_AWS_SECRET_ACCESS_KEY=wssecret")
+print("export MUR_WS_AWS_SESSION_TOKEN=wstoken")
+print('export MUR_WS_BUCKETS="maap-ops-workspace nasa-maap-mur-sst"')
+CREDEOF
+# The stub aws records which key it was called with.
+stub_aws='aws() { echo "KEY=${AWS_ACCESS_KEY_ID:-ambient}" >&2; mkdir -p "$(dirname "$4")"; echo stub > "$4"; }'
+
+out=$(MAAP_PGT=tok bash -c "
+    source '$HELPER'
+    export MUR_CREDENTIAL_HELPER='$scratch/fake_ws.py'
+    $stub_aws
+    fetch_uri 's3://nasa-maap-mur-sst/mur/manifests/x.json' '$scratch/a.json' s3
+" 2>&1 | grep -o 'KEY=.*')
+assert_eq "a team bucket is read with workspace credentials" "KEY=wskey" "$out"
+
+out=$(MAAP_PGT=tok bash -c "
+    source '$HELPER'
+    export MUR_CREDENTIAL_HELPER='$scratch/fake_ws.py'
+    $stub_aws
+    fetch_uri 's3://some-public-bucket/x.nc' '$scratch/b.nc' s3
+" 2>&1 | grep -o 'KEY=.*')
+assert_eq "a bucket MAAP did not list uses the ambient chain" "KEY=ambient" "$out"
+
+out=$(env -u MAAP_PGT bash -c "
+    source '$HELPER'
+    export MUR_CREDENTIAL_HELPER='$scratch/fake_ws.py'
+    $stub_aws
+    fetch_uri 's3://nasa-maap-mur-sst/x.json' '$scratch/c.json' s3
+" 2>&1)
+assert_eq "without MAAP_PGT nothing is minted (local runs)" "0" "$(grep -c MINT <<< "$out")"
+assert_eq "without MAAP_PGT the ambient chain is used" "KEY=ambient" "$(grep -o 'KEY=.*' <<< "$out")"
+
+out=$(MAAP_PGT=tok bash -c "
+    source '$HELPER'
+    export MUR_CREDENTIAL_HELPER='$scratch/fake_ws.py'
+    $stub_aws
+    fetch_uri 's3://nasa-maap-mur-sst/a' '$scratch/d1' s3
+    fetch_uri 's3://nasa-maap-mur-sst/b' '$scratch/d2' s3
+    fetch_uri 's3://maap-ops-workspace/c' '$scratch/d3' s3
+    echo \"after=\${AWS_ACCESS_KEY_ID:-unset}\" >&2
+" 2>&1)
+assert_eq "workspace credentials are minted once per shell" "1" "$(grep -c MINT <<< "$out")"
+assert_eq "the helper is asked for workspace credentials" "1" "$(grep -c 'MINT --workspace --var-prefix MUR_WS_' <<< "$out")"
+assert_eq "workspace credentials do not leak into the environment" "after=unset" "$(grep -o 'after=.*' <<< "$out")"
+
+rm -rf "$scratch"
+
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then
     echo "All tests passed."

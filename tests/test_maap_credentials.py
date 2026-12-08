@@ -127,6 +127,69 @@ def test_the_first_working_candidate_is_used(monkeypatch):
     assert len(seen) == 2
 
 
+# --- workspace / team-bucket credentials ----------------------------------
+#
+# A DPS node's EC2 role has no access to team buckets, so a job reading
+# s3://nasa-maap-mur-sst got 403 on every key. MAAP's answer is that the code
+# mints workspace credentials itself. Response shape per
+# docs.maap-project.org .../accessing_bucket_data.html.
+
+WS_BODY = {
+    "credentials": {"aws_access_key_id": "A", "aws_secret_access_key": "S",
+                    "aws_session_token": "T", "expires_at": "2026-12-08T18:00:00Z"},
+    "authorized_s3_paths": [
+        {"bucket": "maap-ops-workspace", "prefix": "jleach", "type": "workspace",
+         "uri": "s3://maap-ops-workspace/jleach", "access": "read_write"},
+        {"uri": "s3://nasa-maap-mur-sst/", "type": "org", "access": "read_write"},
+    ],
+}
+
+
+def test_workspace_credentials_hit_the_published_route(monkeypatch):
+    seen = {}
+
+    def get(url, headers, timeout=60):
+        seen["url"], seen["headers"] = url, headers
+        return WS_BODY
+
+    monkeypatch.setattr(creds, "_get", get)
+    monkeypatch.setattr(creds, "_service_token", lambda host: "svc")
+    out = creds.fetch_workspace("api.maap-project.org", "jwt:abc")
+    assert seen["url"] == ("https://api.maap-project.org/api/"
+                           "members/self/awsAccess/workspaceBucket")
+    assert seen["headers"]["proxy-ticket"] == "jwt:abc"
+    assert seen["headers"]["token"] == "svc"
+    assert (out["access_key"], out["secret_key"], out["token"]) == ("A", "S", "T")
+
+
+def test_workspace_credentials_name_their_buckets_from_bucket_or_uri(monkeypatch):
+    monkeypatch.setattr(creds, "_get", lambda url, headers, timeout=60: WS_BODY)
+    monkeypatch.setattr(creds, "_service_token", lambda host: "svc")
+    out = creds.fetch_workspace("api.maap-project.org", "jwt:abc")
+    assert out["buckets"] == ["maap-ops-workspace", "nasa-maap-mur-sst"]
+
+
+def test_workspace_credentials_without_paths_are_refused(monkeypatch):
+    body = {"credentials": WS_BODY["credentials"]}
+    monkeypatch.setattr(creds, "_get", lambda url, headers, timeout=60: body)
+    monkeypatch.setattr(creds, "_service_token", lambda host: "svc")
+    with pytest.raises(SystemExit, match="authorized_s3_paths"):
+        creds.fetch_workspace("api.maap-project.org", "jwt:abc")
+
+
+def test_workspace_exports_are_prefixed_and_list_buckets(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("MAAP_PGT", "jwt:abc")
+    monkeypatch.setattr(creds, "_get", lambda url, headers, timeout=60: WS_BODY)
+    monkeypatch.setattr(creds, "_service_token", lambda host: "svc")
+    assert creds.main(["--workspace", "--var-prefix", "MUR_WS_",
+                       "--cache-dir", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "export MUR_WS_AWS_ACCESS_KEY_ID=A" in lines
+    assert 'export MUR_WS_BUCKETS="maap-ops-workspace nasa-maap-mur-sst"' in lines
+    assert not any(l.startswith("export AWS_") for l in lines), \
+        "workspace credentials must not overwrite the DAAC/ambient set"
+
+
 # --- stage-out must exist before anything can fail -------------------------
 
 @pytest.mark.parametrize("module", ["landice", "l2p", "mrva"])

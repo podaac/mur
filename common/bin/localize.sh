@@ -13,8 +13,14 @@
 #   local   a path on a mounted filesystem. Passed through unchanged,
 #           including when it does not exist: existence checking stays the
 #           caller's job (e.g. landice's verify_inputs_exist).
-#   s3      a bucket the runtime's own credentials can read. The standard AWS
-#           chain covers it -- env vars locally, an IAM role on AWS compute.
+#   s3      any other bucket. When MAAP_PGT is set, workspace credentials
+#           are minted once (maap_credentials.py --workspace) and used for
+#           every bucket MAAP lists in authorized_s3_paths -- the account's
+#           workspace and its team (org) buckets. A DPS node's EC2 role has
+#           NO access to team buckets; reading s3://nasa-maap-mur-sst as the
+#           node returns 403 on every key. Buckets not on that list, and
+#           every bucket when MAAP_PGT is unset (a local run), go through the
+#           standard AWS chain as before.
 #   podaac  a NASA DAAC bucket, which the runtime's own role CANNOT read (a
 #           worker gets 403 Forbidden). Temporary credentials are minted from
 #           a MAAP token via maap_credentials.py and used for that copy only.
@@ -84,6 +90,37 @@ _ensure_podaac_credentials() {
     return 0
 }
 
+# 0 = not tried yet, 1 = minted, 2 = unavailable (no token, or the exchange
+# failed) -- don't ask again for every file; the ambient chain is used.
+_workspace_env_ready=0
+_ensure_workspace_credentials() {
+    [[ "$_workspace_env_ready" -eq 1 ]] && return 0
+    [[ "$_workspace_env_ready" -eq 2 ]] && return 1
+    _workspace_env_ready=2
+    [[ -n "${MAAP_PGT:-}" ]] || return 1
+
+    local helper="${MUR_CREDENTIAL_HELPER:-$LOCALIZE_DIR/maap_credentials.py}"
+    local exports
+    if ! exports=$(python3 "$helper" --workspace --var-prefix MUR_WS_); then
+        echo "WARNING: could not mint MAAP workspace credentials; team buckets" \
+             "will be read with the node's own role, which MAAP does not grant" \
+             "access to them" >&2
+        return 1
+    fi
+    eval "$exports"
+    _workspace_env_ready=1
+    echo "localize: workspace credentials cover: ${MUR_WS_BUCKETS:-}" >&2
+    return 0
+}
+
+_workspace_covers() {
+    # _workspace_covers <s3-uri>: true if minted workspace credentials list
+    # this URI's bucket.
+    local bucket="${1#s3://}"; bucket="${bucket%%/*}"
+    _ensure_workspace_credentials || return 1
+    [[ " ${MUR_WS_BUCKETS:-} " == *" $bucket "* ]]
+}
+
 # Transient failures are normal at this scale. A MODIS sensor-day is ~350
 # granules, and a single `aws s3 cp` that segfaults, times out or hits a 5xx
 # would otherwise discard the entire job -- every granule already fetched
@@ -104,7 +141,15 @@ _fetch_once() {
             [[ -e "$dest" ]] || ln -s "$(cd "$(dirname "$src")" && pwd)/$(basename "$src")" "$dest"
             ;;
         s3)
-            aws s3 cp "$src" "$dest" >&2 || return 1
+            if _workspace_covers "$src"; then
+                # A subshell: these credentials are for this copy only.
+                ( export AWS_ACCESS_KEY_ID="$MUR_WS_AWS_ACCESS_KEY_ID" \
+                         AWS_SECRET_ACCESS_KEY="$MUR_WS_AWS_SECRET_ACCESS_KEY" \
+                         AWS_SESSION_TOKEN="$MUR_WS_AWS_SESSION_TOKEN"
+                  aws s3 cp "$src" "$dest" >&2 ) || return 1
+            else
+                aws s3 cp "$src" "$dest" >&2 || return 1
+            fi
             ;;
         podaac)
             _ensure_podaac_credentials || return 1

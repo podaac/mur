@@ -22,6 +22,18 @@ Prints shell-eval'able exports:
 Credentials are cached in a file keyed by endpoint and reused until they are
 close to expiry, so a sensor-day of several hundred granules costs one
 exchange rather than several hundred.
+
+--workspace mints the OTHER kind: credentials for the account's own workspace
+and every team (org) bucket MAAP has authorized it for -- what
+maap.aws.workspace_bucket_credentials() returns in the ADE. A DPS node's EC2
+role has no access to team buckets (MAAP: "the science code is explicit in
+retrieving credentials and not relying on platform magic"), so reading
+s3://nasa-maap-mur-sst from a job needs these. Their exports go under
+--var-prefix so they never collide with the DAAC set, plus
+
+    export <prefix>BUCKETS="bucket-a bucket-b"
+
+listing the buckets they are good for, so the caller uses them only there.
 """
 import argparse
 import datetime
@@ -34,6 +46,9 @@ import urllib.parse
 import urllib.request
 
 PODAAC_ENDPOINT = "https://archive.podaac.earthdata.nasa.gov/s3credentials"
+# Route as published at /api/environment/config, maap_endpoint.
+# workspace_bucket_credentials. It is also the cache key.
+WORKSPACE_ROUTE = "members/self/awsAccess/workspaceBucket"
 DEFAULT_HOST = "api.maap-project.org"
 
 # Re-mint with this much life left, so a copy started now does not expire
@@ -134,6 +149,10 @@ def fetch(endpoint: str, host: str, token: str) -> dict:
             + f"{_api_root(host)}/environment/config  as maap_endpoint."
               "edc_credentials.")
 
+    return _normalize(body, url)
+
+
+def _normalize(body: dict, url: str) -> dict:
     creds = body.get("credentials", body)
     out = {
         "access_key": creds.get("accessKeyId") or creds.get("aws_access_key_id"),
@@ -146,6 +165,38 @@ def fetch(endpoint: str, host: str, token: str) -> dict:
         raise SystemExit(
             f"credentials response from {url} is missing {missing}; "
             f"got keys {sorted(creds)}")
+    return out
+
+
+def fetch_workspace(host: str, token: str) -> dict:
+    """Workspace + team-bucket credentials, and the buckets they cover."""
+    url = f"{_api_root(host)}/{WORKSPACE_ROUTE}"
+    headers = {
+        "Accept": "application/json",
+        "token": _service_token(host),
+        "proxy-ticket": token,
+    }
+    try:
+        body = _get(url, headers)
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(
+            f"MAAP refused the workspace credential request: "
+            f"HTTP {exc.code} {exc.reason}.\n  url: {url}\n"
+            f"  A 401/403 here means the proxy-ticket (MAAP_PGT) was rejected.")
+    out = _normalize(body, url)
+    buckets = []
+    for entry in body.get("authorized_s3_paths") or []:
+        bucket = entry.get("bucket")
+        if not bucket and str(entry.get("uri", "")).startswith("s3://"):
+            bucket = entry["uri"][len("s3://"):].split("/", 1)[0]
+        if bucket and bucket not in buckets:
+            buckets.append(bucket)
+    if not buckets:
+        raise SystemExit(
+            f"workspace credentials from {url} carried no authorized_s3_paths, "
+            f"so there is no telling which buckets they are for; got keys "
+            f"{sorted(body)}")
+    out["buckets"] = buckets
     return out
 
 
@@ -189,6 +240,12 @@ def main(argv=None) -> int:
     parser.add_argument("--cache-dir",
                         default=os.environ.get("MUR_CREDENTIAL_CACHE", "/tmp/.mur-creds"),
                         help="Where to cache credentials between calls.")
+    parser.add_argument("--workspace", action="store_true",
+                        help="Mint workspace/team-bucket credentials instead "
+                             "of DAAC ones (ignores --endpoint).")
+    parser.add_argument("--var-prefix", default="",
+                        help="Prefix for the exported variable names, e.g. "
+                             "MUR_WS_ -> MUR_WS_AWS_ACCESS_KEY_ID.")
     parser.add_argument("--format", choices=("export", "json"), default="export")
     parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
@@ -203,19 +260,25 @@ def main(argv=None) -> int:
             file=sys.stderr)
         return 2
 
+    host = os.environ.get("MAAP_API_HOST", DEFAULT_HOST)
+    key = WORKSPACE_ROUTE if args.workspace else args.endpoint
     cache_dir = pathlib.Path(args.cache_dir)
-    creds = {} if args.no_cache else cached(args.endpoint, cache_dir)
+    creds = {} if args.no_cache else cached(key, cache_dir)
     if not creds:
-        creds = fetch(args.endpoint, os.environ.get("MAAP_API_HOST", DEFAULT_HOST), token)
+        creds = (fetch_workspace(host, token) if args.workspace
+                 else fetch(args.endpoint, host, token))
         if not args.no_cache:
-            store(args.endpoint, cache_dir, creds)
+            store(key, cache_dir, creds)
 
     if args.format == "json":
         print(json.dumps(creds))
     else:
-        print(f"export AWS_ACCESS_KEY_ID={creds['access_key']}")
-        print(f"export AWS_SECRET_ACCESS_KEY={creds['secret_key']}")
-        print(f"export AWS_SESSION_TOKEN={creds['token']}")
+        p = args.var_prefix
+        print(f"export {p}AWS_ACCESS_KEY_ID={creds['access_key']}")
+        print(f"export {p}AWS_SECRET_ACCESS_KEY={creds['secret_key']}")
+        print(f"export {p}AWS_SESSION_TOKEN={creds['token']}")
+        if creds.get("buckets"):
+            print(f'export {p}BUCKETS="{" ".join(creds["buckets"])}"')
     return 0
 
 
