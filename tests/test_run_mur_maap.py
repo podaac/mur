@@ -1669,6 +1669,39 @@ def test_nothing_is_shared_without_a_separate_team_bucket(team_bucket, discovere
     assert all(d.startswith(WORKSPACE_ROOT) for _s, d in client.copied)
 
 
+def test_mrva_is_told_where_each_granule_will_be_shared():
+    """The STAC item records the team-bucket copy (mur:shared_href), since
+    ingest points its assets at the runner's private dps_output. The hrefs
+    are the very ones _share_l4 copies to, not recomputed elsewhere."""
+    from mur_maap import paths
+    orch, client = _sharing_orchestrator()
+    day = datetime.date(2026, 8, 6)
+    orch.run_day(day, mode="nrt")
+    mrva_args = _mrva_args(client)
+    assert mrva_args["shared_href"] == paths.l4_href(TEAM_ROOT, day, "nrt", "1km")
+    assert mrva_args["shared_href_25km"] == paths.l4_href(TEAM_ROOT, day, "nrt", "25km")
+    assert (paths.l4_href(WORKSPACE_ROOT, day, "nrt", "1km"),
+            mrva_args["shared_href"]) in client.copied
+
+
+def test_a_team_bucket_data_root_is_itself_the_shared_location():
+    from mur_maap import paths
+    client = FakeMAAPClient()
+    config = dict(CONFIG, maap=dict(CONFIG["maap"], team_bucket=False,
+                                    workspace_root="s3://team-bucket"))
+    orch = MAAPOrchestrator(config, client,
+                            today_fn=lambda: datetime.date(2026, 8, 9))
+    assert orch.shared_root == "s3://team-bucket"
+
+
+def test_no_shared_copy_means_no_shared_href():
+    orch, client = _sharing_orchestrator(team_bucket=False)
+    orch.run_day(datetime.date(2026, 8, 6), mode="nrt")
+    mrva_args = _mrva_args(client)
+    assert "shared_href" not in mrva_args
+    assert "shared_href_25km" not in mrva_args
+
+
 def test_a_failed_share_does_not_fail_the_day(caplog):
     orch, client = _sharing_orchestrator()
     plain_copy = client.copy_object

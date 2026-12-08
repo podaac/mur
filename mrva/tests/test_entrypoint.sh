@@ -376,6 +376,28 @@ import json,glob
 p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
 print(' '.join(sorted(json.load(open(p))['assets'])))" 2>/dev/null)"
 
+# Without --shared-href the item records no shared location.
+assert_eq "no shared href means no mur:shared_href" \
+    "none" \
+    "$(python3 -c "
+import json,glob
+p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+print(json.load(open(p))['properties'].get('mur:shared_href','none'))" 2>/dev/null)"
+
+# With it, the item names where a teammate can actually download each
+# granule -- the ingested asset points at the runner's private dps_output.
+rm -rf "$stac_root/catalog.json" "$stac_root/mur-l4-sst"
+MUR_OUTPUT_ROOT="$stac_root" run_case "MODE=nrt; DOY=279; \
+    SHARED_HREF=s3://team/mur/l4/1km/2026/a.nc; \
+    SHARED_HREF_25KM=s3://team/mur/l4/25km/2026/b.nc; write_stac" >/dev/null 2>&1
+assert_eq "the shared locations are recorded on the item" \
+    "s3://team/mur/l4/1km/2026/a.nc s3://team/mur/l4/25km/2026/b.nc" \
+    "$(python3 -c "
+import json,glob
+p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+pr=json.load(open(p))['properties']
+print(pr['mur:shared_href'], pr['mur:shared_href_25km'])" 2>/dev/null)"
+
 # An empty directory must produce no catalog at all. An item pointing at
 # nothing appears in the catalogue and fails only when someone draws it.
 empty="$(mktemp -d)"; mkdir -p "$empty/netcdf"

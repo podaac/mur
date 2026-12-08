@@ -425,6 +425,28 @@ class MAAPOrchestrator:
             self._team_root = root.rstrip("/") if root else None
         return self._team_root
 
+    @property
+    def shared_root(self) -> Optional[str]:
+        """Where a teammate can download this run's L4 granules, or None.
+
+        The team bucket when granules are copied there; the data root itself
+        when that is already a team bucket rather than someone's personal
+        workspace. None when there is no shared copy -- including a replay,
+        which never writes one.
+
+        The STAC items record the granule at this location (mur:shared_href):
+        DPS ingest points their assets at the runner's private dps_output,
+        which a teammate cannot read.
+        """
+        if self.frozen is not None:
+            return None
+        if self.team_root:
+            return self.team_root
+        root = self.workspace_root.rstrip("/")
+        if root.startswith(f"s3://{paths.PERSONAL_WORKSPACE_BUCKET}/"):
+            return None
+        return root
+
     def _share_l4(self, src: Optional[str], process_date: datetime.date,
                   mode: str, resolution: str, *,
                   only_if_missing: bool = False) -> Optional[str]:
@@ -1398,6 +1420,18 @@ class MAAPOrchestrator:
             mrva_args["mur25_grid_file"] = mrva_static_hrefs["mur25_grid"]
         if active_sensors := self.config.get("mrva", {}).get("active_sensors"):
             mrva_args["sensors"] = ",".join(active_sensors)
+
+        # Where each granule will be shared, for the STAC item to record.
+        # The same paths.l4_href _promote_l4/_share_l4 write to, so the item
+        # names the file the run actually leaves there. Sent only when there
+        # is a shared copy; an absent input means the item says nothing.
+        if shared := self.shared_root:
+            # Both always: the entrypoint records each only for a granule
+            # the job actually produced, which it alone knows.
+            mrva_args["shared_href"] = paths.l4_href(
+                shared, process_date, mode, "1km")
+            mrva_args["shared_href_25km"] = paths.l4_href(
+                shared, process_date, mode, "25km")
 
         # Passed only when the operator set it. The default lives in
         # mrva4com_container.m, which treats an absent field as the full

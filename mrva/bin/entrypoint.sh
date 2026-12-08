@@ -55,6 +55,8 @@ parse_args() {
     SENSOR_INPUTS_MANIFEST=""
     PRIOR_CSP_FILE=""
     L4_REFERENCE_ROOT=""
+    SHARED_HREF=""
+    SHARED_HREF_25KM=""
 
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -73,6 +75,8 @@ parse_args() {
             --sensor-inputs-manifest)      SENSOR_INPUTS_MANIFEST="$2";      shift 2 ;;
             --prior-csp-file)              PRIOR_CSP_FILE="$2";              shift 2 ;;
             --l4-reference-root)           L4_REFERENCE_ROOT="$2";           shift 2 ;;
+            --shared-href)                 SHARED_HREF="$2";                 shift 2 ;;
+            --shared-href-25km)            SHARED_HREF_25KM="$2";            shift 2 ;;
             *)
                 echo "ERROR: Unknown argument: $1" >&2
                 usage
@@ -381,6 +385,17 @@ write_stac() {
     # this nothing can say which days reached production resolution.
     if [ -n "${MAX_LEVEL:-}" ]; then
         args+=(--property "mur:analysis_level=$MAX_LEVEL")
+    fi
+    # Where a teammate can actually download the granule. The data assets
+    # are relative, as ingest requires, and ingest resolves them into the
+    # runner's private dps_output -- readable by nobody else. The orchestrator
+    # copies each granule to the team bucket and says where; only a granule
+    # this job produced gets its shared location recorded.
+    if [ -n "$one" ] && [ -n "${SHARED_HREF:-}" ]; then
+        args+=(--property "mur:shared_href=$SHARED_HREF")
+    fi
+    if [ -n "$p25" ] && [ -n "${SHARED_HREF_25KM:-}" ]; then
+        args+=(--property "mur:shared_href_25km=$SHARED_HREF_25KM")
     fi
     [ -n "$one" ] && args+=(--asset "data=$(_stac_relpath "$root" "$one")")
     [ -n "$p25" ] && args+=(--asset "data25=$(_stac_relpath "$root" "$p25")")
