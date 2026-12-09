@@ -384,8 +384,38 @@ def item_render_properties(item_id, assets, published_collection):
     return out
 
 
+def shared_links(shared, assets):
+    """rel=alternate links to the team-bucket copy of each asset.
+
+    DPS ingest resolves an asset (which must be relative) into the runner's
+    private dps_output, which no teammate can read; the orchestrator copies
+    each granule to the team bucket and passes its href here.
+
+    LINKS, NOT PROPERTIES. DPS indexes every item property, and every asset
+    key, as a field in one Elasticsearch index shared by all MAAP users,
+    capped at 1000 fields. When 2.0.21 put these hrefs in properties
+    (mur:shared_href), the two new field names were refused -- "Limit of
+    total fields [1000] has been exceeded" -- and the job failed after its
+    granule was made. Links are not in that index, and STAC Browser lists
+    rel=alternate under "Additional Resources". Never add a new property or
+    asset key without weighing that.
+    """
+    links = []
+    for key, href in shared.items():
+        if key not in assets or not href:
+            continue
+        label = ASSET_TITLES.get(key, key)
+        link = {"rel": "alternate", "href": href,
+                "title": f"Team bucket copy: {label}"}
+        mtype = _media_type(href)
+        if mtype:
+            link["type"] = mtype
+        links.append(link)
+    return links
+
+
 def build_item(item_id, collection, dt, assets, properties=None,
-               depth=2, published_collection=""):
+               depth=2, published_collection="", shared=None):
     """One STAC Item.
 
     `assets` maps asset key -> path relative to the output directory.
@@ -464,7 +494,8 @@ def build_item(item_id, collection, dt, assets, properties=None,
              "type": "application/json"},
             {"rel": "self", "href": "%s.json" % item_id,
              "type": "application/geo+json"},
-        ] + preview_links(published_collection, item_id, out),
+        ] + preview_links(published_collection, item_id, out)
+          + shared_links(shared or {}, out),
     }
 
 
@@ -693,6 +724,10 @@ def main(argv=None):
                         "container cannot work this out for itself -- the id "
                         "is assigned at ingest -- so the caller supplies it "
                         "or the links are omitted.")
+    p.add_argument("--shared", action="append", default=[], metavar="KEY=HREF",
+                   help="Where asset KEY can be downloaded by the team (an "
+                        "s3:// href in a team bucket). Written as a "
+                        "rel=alternate link, not a property; repeatable")
     p.add_argument("--property", action="append", default=[], dest="properties",
                    metavar="KEY=VALUE",
                    help="KEY=VALUE (scalars cast), or KEY:=<json> for an "
@@ -739,9 +774,17 @@ def main(argv=None):
               "Add it to the table in this file." % args.collection,
               file=sys.stderr)
 
+    shared = {}
+    for spec in args.shared:
+        if "=" not in spec:
+            p.error("--shared needs KEY=HREF, got %r" % spec)
+        key, href = spec.split("=", 1)
+        shared[key.strip()] = href.strip()
+
     item = build_item(args.item_id, args.collection, args.dt, assets,
                       properties,
-                      published_collection=args.stac_collection)
+                      published_collection=args.stac_collection,
+                      shared=shared)
     written = write_catalog(
         args.output_dir, args.collection,
         args.collection_title or args.collection,

@@ -538,3 +538,23 @@ def test_an_unknown_version_leaves_the_title_alone(tmp_path):
     coll = json.loads(
         (tmp_path / "mur-l4-browse" / "collection.json").read_text())
     assert " v" not in coll["title"], coll["title"]
+
+
+# --- team-bucket links ------------------------------------------------------
+
+def test_shared_hrefs_are_alternate_links_not_properties():
+    """DPS indexes every item property in one Elasticsearch index shared by
+    all MAAP users, capped at 1000 fields. 2.0.21 put these hrefs in
+    properties and its jobs failed with "Limit of total fields [1000] has
+    been exceeded". Links are not indexed."""
+    item = write_stac.build_item(
+        "i", "mur-l4-sst", "2026-12-09T09:00:00Z",
+        {"data": "netcdf/a.nc"}, {"mur:mode": "nrt"},
+        shared={"data": "s3://team/mur/l4/1km/2026/a.nc",
+                "data25": "s3://team/mur/l4/25km/2026/b.nc"})
+    alt = [l for l in item["links"] if l["href"].startswith("s3://")]
+    assert alt == [{"rel": "alternate",
+                    "href": "s3://team/mur/l4/1km/2026/a.nc",
+                    "title": "Team bucket copy: MUR L4 SST granule (1 km)",
+                    "type": write_stac.NETCDF_TYPE}]
+    assert not [k for k in item["properties"] if "shared" in k]

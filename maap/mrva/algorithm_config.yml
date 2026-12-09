@@ -147,7 +147,7 @@ inputs:
     label: Shared 1 km granule
     doc: >
       Optional s3:// href where the orchestrator will copy the 1 km granule for
-      the team (a team bucket). Recorded on the STAC item as mur:shared_href,
+      the team (a team bucket). Linked from the STAC item (rel=alternate, not a property),
       because the ingested asset points at the runner's private dps_output.
       Empty means no shared copy, and the item records none.
     type: string?
@@ -155,7 +155,7 @@ inputs:
   - name: shared-href-25km
     label: Shared MUR25 granule
     doc: >
-      As shared-href, for the MUR25 granule (mur:shared_href_25km).
+      As shared-href, for the MUR25 granule.
     type: string?
     default: ""
   - name: prior-csp-file

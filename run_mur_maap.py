@@ -434,7 +434,7 @@ class MAAPOrchestrator:
         workspace. None when there is no shared copy -- including a replay,
         which never writes one.
 
-        The STAC items record the granule at this location (mur:shared_href):
+        The STAC items link to the granule at this location (rel=alternate):
         DPS ingest points their assets at the runner's private dps_output,
         which a teammate cannot read.
         """

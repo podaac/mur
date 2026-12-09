@@ -1670,7 +1670,7 @@ def test_nothing_is_shared_without_a_separate_team_bucket(team_bucket, discovere
 
 
 def test_mrva_is_told_where_each_granule_will_be_shared():
-    """The STAC item records the team-bucket copy (mur:shared_href), since
+    """The STAC item links to the team-bucket copy (rel=alternate), since
     ingest points its assets at the runner's private dps_output. The hrefs
     are the very ones _share_l4 copies to, not recomputed elsewhere."""
     from mur_maap import paths

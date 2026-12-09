@@ -389,14 +389,12 @@ write_stac() {
     # Where a teammate can actually download the granule. The data assets
     # are relative, as ingest requires, and ingest resolves them into the
     # runner's private dps_output -- readable by nobody else. The orchestrator
-    # copies each granule to the team bucket and says where; only a granule
-    # this job produced gets its shared location recorded.
-    if [ -n "$one" ] && [ -n "${SHARED_HREF:-}" ]; then
-        args+=(--property "mur:shared_href=$SHARED_HREF")
-    fi
-    if [ -n "$p25" ] && [ -n "${SHARED_HREF_25KM:-}" ]; then
-        args+=(--property "mur:shared_href_25km=$SHARED_HREF_25KM")
-    fi
+    # copies each granule to the team bucket and says where. Written as
+    # links, never properties: see shared_links in write_stac.py for the
+    # DPS index limit that a new property name trips. write_stac.py skips
+    # one whose asset this job did not produce.
+    [ -n "${SHARED_HREF:-}" ] && args+=(--shared "data=$SHARED_HREF")
+    [ -n "${SHARED_HREF_25KM:-}" ] && args+=(--shared "data25=$SHARED_HREF_25KM")
     [ -n "$one" ] && args+=(--asset "data=$(_stac_relpath "$root" "$one")")
     [ -n "$p25" ] && args+=(--asset "data25=$(_stac_relpath "$root" "$p25")")
 
