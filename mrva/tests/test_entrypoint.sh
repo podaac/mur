@@ -368,12 +368,12 @@ MUR_OUTPUT_ROOT="$stac_root" run_case "MODE=nrt; DOY=279; MAX_LEVEL=10; write_st
 assert_eq "a catalog.json lands at the root of the stage-out directory" \
     "0" "$([[ -f "$stac_root/catalog.json" ]] && echo 0 || echo 1)"
 assert_eq "the item id carries the mode, so REA does not replace NRT" \
-    "0" "$([[ -f "$stac_root/mur-l4-sst/mur-l4-20261006-nrt/mur-l4-20261006-nrt.json" ]] && echo 0 || echo 1)"
+    "0" "$([[ -f "$stac_root/mur-sst-l4/mur-l4-20261006-nrt/mur-l4-20261006-nrt.json" ]] && echo 0 || echo 1)"
 assert_eq "both products are assets of that one item" \
     "data data25" \
     "$(python3 -c "
 import json,glob
-p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+p=glob.glob('$stac_root/mur-sst-l4/*/*.json')[0]
 print(' '.join(sorted(json.load(open(p))['assets'])))" 2>/dev/null)"
 
 # Without --shared-href the item records no shared location.
@@ -381,14 +381,14 @@ assert_eq "no shared href means no team-bucket link" \
     "0" \
     "$(python3 -c "
 import json,glob
-p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+p=glob.glob('$stac_root/mur-sst-l4/*/*.json')[0]
 print(sum(1 for l in json.load(open(p))['links'] if l['href'].startswith('s3://')))" 2>/dev/null)"
 
 # With it, the item links to where a teammate can actually download each
 # granule -- as LINKS. A new property name is a new field in DPS's shared
 # Elasticsearch index, which is full: 2.0.21's mur:shared_href failed jobs
 # with "Limit of total fields [1000] has been exceeded".
-rm -rf "$stac_root/catalog.json" "$stac_root/mur-l4-sst"
+rm -rf "$stac_root/catalog.json" "$stac_root/mur-sst-l4"
 MUR_OUTPUT_ROOT="$stac_root" run_case "MODE=nrt; DOY=279; \
     SHARED_HREF=s3://team/mur/l4/1km/2026/a.nc; \
     SHARED_HREF_25KM=s3://team/mur/l4/25km/2026/b.nc; write_stac" >/dev/null 2>&1
@@ -396,14 +396,14 @@ assert_eq "the shared locations are alternate links" \
     "s3://team/mur/l4/1km/2026/a.nc s3://team/mur/l4/25km/2026/b.nc" \
     "$(python3 -c "
 import json,glob
-p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+p=glob.glob('$stac_root/mur-sst-l4/*/*.json')[0]
 print(' '.join(l['href'] for l in json.load(open(p))['links']
                if l['rel']=='alternate' and l['href'].startswith('s3://')))" 2>/dev/null)"
 assert_eq "and add no item properties" \
     "none" \
     "$(python3 -c "
 import json,glob
-p=glob.glob('$stac_root/mur-l4-sst/*/*.json')[0]
+p=glob.glob('$stac_root/mur-sst-l4/*/*.json')[0]
 print([k for k in json.load(open(p))['properties'] if 'shared' in k] or 'none')" 2>/dev/null)"
 
 # An empty directory must produce no catalog at all. An item pointing at

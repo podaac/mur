@@ -1280,39 +1280,15 @@ def test_the_registered_algorithm_name_is_learned_from_a_job_output(orchestrator
     assert orchestrator._registered["mur-mrva"] == "mur-mrva_1756"
 
 
-def test_an_unlearned_module_is_reported_as_unknown_not_guessed(orchestrator, caplog):
-    """Saying "unknown collection" beats printing a plausible dead URL."""
+def test_stac_links_name_the_team_collections(orchestrator, caplog):
+    """From 2.0.23 every version publishes into mur-sst-l4 and
+    mur-sst-l4-browse, so the links need no username, suffix or version."""
     import logging
-    with caplog.at_level(logging.INFO):
-        orchestrator._report_stac(datetime.date(2026, 8, 6), "nrt")
-    assert "unknown collection" in caplog.text
-    assert "__mur-mrva__" not in caplog.text
-
-
-def test_a_learned_module_gets_a_real_collection_url(orchestrator, caplog):
-    import logging
-    orchestrator._note_registered(
-        "s3://b/u/dps_output/mur-mrva_1756/2.0.14/2026/10/09/1/2/3/4/x.nc")
-    monkey = orchestrator.config.setdefault("maap", {})
-    monkey["workspace_root"] = "s3://maap-ops-workspace/jleach_jpl"
-    monkey["algorithm_version"] = "2.0.14"
     with caplog.at_level(logging.INFO):
         orchestrator._report_stac(datetime.date(2026, 10, 8), "nrt")
-    assert ("jleach_jpl__mur-mrva_1756__2.0.14/items/mur-l4-20261008-nrt"
-            in caplog.text)
-
-
-def test_a_team_bucket_root_takes_the_username_from_the_config(orchestrator):
-    """With the data in s3://mur-sst the root's last segment names nobody;
-    the collection id needs the person who submitted the jobs."""
-    orchestrator.config.setdefault("maap", {}).update({
-        "workspace_root": "s3://mur-sst",
-        "username": "jleach_jpl",
-        "algorithm_version": "2.0.18",
-        "registration_suffix": "_1756",
-    })
-    args = orchestrator._cog_args("s3://b/g.nc", "nrt")
-    assert args["stac_collection"] == "jleach_jpl__mur-cog_1756__2.0.18"
+    assert "collections/mur-sst-l4/items/mur-l4-20261008-nrt" in caplog.text
+    assert "mur-sst-l4-browse" in caplog.text
+    assert "unknown collection" not in caplog.text
 
 
 def test_a_team_bucket_root_falls_back_to_the_clients_username(orchestrator):
@@ -1326,51 +1302,20 @@ def test_a_team_bucket_root_never_becomes_the_username(orchestrator):
     assert orchestrator.username == ""
 
 
-def test_an_unknown_collection_is_omitted_rather_than_sent_empty(orchestrator):
-    """MAAP rejects a submission whose inputs do not match the declared ones,
-    so every key sent has to exist in the registered CWL. A blank one buys
-    nothing and adds a way to fail."""
-    assert "stac_collection" not in orchestrator._cog_args("s3://b/g.nc", "nrt")
-
-
-def test_a_known_collection_is_passed_to_cog(orchestrator):
-    """So the item can carry map and preview links, which the container
-    cannot build for itself -- the id is assigned at ingest."""
+@pytest.mark.parametrize("maap", [
+    {},
+    {"workspace_root": "s3://mur-sst", "algorithm_version": "2.0.18"},
+    {"registration_suffix": "_9999", "algorithm_version": "9.9.9"},
+])
+def test_cog_always_publishes_into_the_team_browse_collection(orchestrator, maap):
+    """The id no longer depends on who ran which registered version: it is
+    the team's fixed collection, so the viewer links built from it in the
+    container survive version bumps."""
+    orchestrator.config.setdefault("maap", {}).update(maap)
     orchestrator._note_registered(
         "s3://b/u/dps_output/mur-mrva_1756/2.0.16/2026/10/09/1/2/3/4/x.nc")
-    orchestrator.config.setdefault("maap", {})["workspace_root"] = \
-        "s3://maap-ops-workspace/jleach_jpl"
-    orchestrator.config["maap"]["algorithm_version"] = "2.0.16"
     args = orchestrator._cog_args("s3://b/g.nc", "nrt")
-    # Learned from mrva, applied to cog: one suffix per deployment.
-    assert args["stac_collection"] == "jleach_jpl__mur-cog_1756__2.0.16"
-
-
-def test_a_configured_suffix_lets_a_cog_only_run_build_links(orchestrator):
-    """A run that submits only cog never sees an mrva DPS path, so it cannot
-    learn MAAP's registration suffix and its items came out with no viewer
-    links. Pinning it in the config closes that gap without a network call."""
-    orchestrator.config.setdefault("maap", {}).update({
-        "workspace_root": "s3://maap-ops-workspace/jleach_jpl",
-        "algorithm_version": "2.0.18",
-        "registration_suffix": "_1756",
-    })
-    args = orchestrator._cog_args("s3://b/g.nc", "nrt")
-    assert args["stac_collection"] == "jleach_jpl__mur-cog_1756__2.0.18"
-
-
-def test_a_learned_suffix_beats_the_configured_one(orchestrator):
-    """What the deployment actually returned outranks what a config remembers,
-    because a stale pin would name a collection that does not exist."""
-    orchestrator.config.setdefault("maap", {}).update({
-        "workspace_root": "s3://maap-ops-workspace/jleach_jpl",
-        "algorithm_version": "2.0.18",
-        "registration_suffix": "_9999",
-    })
-    orchestrator._note_registered(
-        "s3://b/u/dps_output/mur-mrva_1756/2.0.18/2026/10/11/1/2/3/4/x.nc")
-    args = orchestrator._cog_args("s3://b/g.nc", "nrt")
-    assert args["stac_collection"] == "jleach_jpl__mur-cog_1756__2.0.18"
+    assert args["stac_collection"] == stac.TEAM_BROWSE_COLLECTION == "mur-sst-l4-browse"
 
 
 # --- stale BIC detection ---------------------------------------------------

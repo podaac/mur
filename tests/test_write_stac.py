@@ -55,7 +55,7 @@ def _granule_item(tmp_path, **kw):
     _touch(tmp_path, GRANULE)
     proc = _run(
         tmp_path,
-        "--collection", "mur-l4-sst",
+        "--collection", "mur-sst-l4",
         "--item-id", "mur-l4-20261006-nrt",
         "--datetime", "2026-10-06T09:00:00Z",
         "--property", "mur:mode=nrt",
@@ -89,8 +89,8 @@ def test_the_hierarchy_matches_what_normalize_and_save_produces(tmp_path):
     testing a path nobody else exercises.
     """
     _granule_item(tmp_path)
-    assert (tmp_path / "mur-l4-sst" / "collection.json").is_file()
-    assert (tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    assert (tmp_path / "mur-sst-l4" / "collection.json").is_file()
+    assert (tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
             / "mur-l4-20261006-nrt.json").is_file()
 
 
@@ -103,10 +103,10 @@ def test_catalog_json_is_written_last(tmp_path):
     """
     _touch(tmp_path, GRANULE)
     item = write_stac.build_item(
-        "mur-l4-20261006-nrt", "mur-l4-sst", "2026-10-06T09:00:00Z",
+        "mur-l4-20261006-nrt", "mur-sst-l4", "2026-10-06T09:00:00Z",
         {"data": GRANULE})
     written = write_stac.write_catalog(
-        str(tmp_path), "mur-l4-sst", "t", "d", [item])
+        str(tmp_path), "mur-sst-l4", "t", "d", [item])
     assert written[-1].endswith("catalog.json")
 
 
@@ -120,7 +120,7 @@ def test_asset_hrefs_are_relative_to_the_item_file(tmp_path):
     path here would be published verbatim and resolve to nothing.
     """
     _granule_item(tmp_path)
-    item = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    item = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                        / "mur-l4-20261006-nrt.json").read_text())
     href = item["assets"]["data"]["href"]
     assert not href.startswith("/")
@@ -131,7 +131,7 @@ def test_asset_hrefs_are_relative_to_the_item_file(tmp_path):
 def test_every_asset_href_resolves_to_a_real_file(tmp_path):
     """Walked from the item's own directory, exactly as the ingest does."""
     _granule_item(tmp_path)
-    item_dir = tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    item_dir = tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
     item = json.loads((item_dir / "mur-l4-20261006-nrt.json").read_text())
     for asset in item["assets"].values():
         assert (item_dir / asset["href"]).resolve().is_file()
@@ -171,14 +171,14 @@ def test_a_second_item_does_not_unlink_the_first(tmp_path):
     b = _touch(tmp_path, "b_sst.tif")
     for item_id, asset in (("mur-cog-20261006-1km", a),
                            ("mur-cog-20261006-25km", b)):
-        proc = _run(tmp_path, "--collection", "mur-l4-browse",
+        proc = _run(tmp_path, "--collection", "mur-sst-l4-browse",
                     "--item-id", item_id,
                     "--datetime", "2026-10-06T09:00:00Z",
                     "--asset", f"sst={asset}")
         assert proc.returncode == 0, proc.stderr
 
     coll = json.loads(
-        (tmp_path / "mur-l4-browse" / "collection.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "collection.json").read_text())
     linked = sorted(l["href"] for l in coll["links"] if l["rel"] == "item")
     assert linked == [
         "mur-cog-20261006-1km/mur-cog-20261006-1km.json",
@@ -191,21 +191,21 @@ def test_re_describing_the_same_item_does_not_duplicate_its_link(tmp_path):
     the same item id in the same collection overwrites rather than accrues."""
     asset = _touch(tmp_path, "a_sst.tif")
     for _ in range(3):
-        _run(tmp_path, "--collection", "mur-l4-browse",
+        _run(tmp_path, "--collection", "mur-sst-l4-browse",
              "--item-id", "mur-cog-20261006-1km",
              "--datetime", "2026-10-06T09:00:00Z",
              "--asset", f"sst={asset}")
     coll = json.loads(
-        (tmp_path / "mur-l4-browse" / "collection.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "collection.json").read_text())
     assert sum(1 for l in coll["links"] if l["rel"] == "item") == 1
 
 
 def test_an_unreadable_sibling_item_is_skipped_not_fatal(tmp_path):
     asset = _touch(tmp_path, "a_sst.tif")
-    bad = tmp_path / "mur-l4-browse" / "junk"
+    bad = tmp_path / "mur-sst-l4-browse" / "junk"
     bad.mkdir(parents=True)
     (bad / "junk.json").write_text("{not json")
-    proc = _run(tmp_path, "--collection", "mur-l4-browse",
+    proc = _run(tmp_path, "--collection", "mur-sst-l4-browse",
                 "--item-id", "mur-cog-20261006-1km",
                 "--datetime", "2026-10-06T09:00:00Z",
                 "--asset", f"sst={asset}")
@@ -217,7 +217,7 @@ def test_an_unreadable_sibling_item_is_skipped_not_fatal(tmp_path):
 
 def test_a_netcdf_asset_is_typed_as_netcdf(tmp_path):
     _granule_item(tmp_path)
-    item = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    item = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                        / "mur-l4-20261006-nrt.json").read_text())
     assert item["assets"]["data"]["type"] == "application/x-netcdf"
 
@@ -226,10 +226,10 @@ def test_a_tif_asset_is_typed_as_a_cloud_optimized_geotiff(tmp_path):
     """The profile matters: it is how a client knows it can range-request
     rather than download 400 MB to draw a thumbnail."""
     asset = _touch(tmp_path, f"{STEM}_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261006-1km",
          "--datetime", "2026-10-06T09:00:00Z", "--asset", f"sst={asset}")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261006-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261006-1km"
                        / "mur-cog-20261006-1km.json").read_text())
     assert "profile=cloud-optimized" in item["assets"]["sst"]["type"]
     assert "visual" in item["assets"]["sst"]["roles"]
@@ -240,10 +240,10 @@ def test_a_cog_asset_carries_an_explicit_rescale(tmp_path):
     see, so the same field looks different between days and between tiles --
     plausible, and not comparable."""
     asset = _touch(tmp_path, f"{STEM}_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261006-1km",
          "--datetime", "2026-10-06T09:00:00Z", "--asset", f"sst={asset}")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261006-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261006-1km"
                        / "mur-cog-20261006-1km.json").read_text())
     assert item["assets"]["sst"]["mur:render"]["rescale"] == "-2,35"
 
@@ -267,7 +267,7 @@ def test_numeric_properties_are_numbers_not_strings(tmp_path):
     """STAC properties are queryable. `"279"` does not answer a numeric
     range filter, so a day-of-year stored as a string is unsearchable."""
     _granule_item(tmp_path)
-    props = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    props = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                         / "mur-l4-20261006-nrt.json").read_text())["properties"]
     assert props["mur:doy"] == 279
     assert props["mur:mode"] == "nrt"
@@ -275,7 +275,7 @@ def test_numeric_properties_are_numbers_not_strings(tmp_path):
 
 def test_a_property_can_be_forced_to_an_exact_type(tmp_path):
     _granule_item(tmp_path, extra=["--property", 'mur:levels:=[7, 8, 9]'])
-    props = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    props = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                         / "mur-l4-20261006-nrt.json").read_text())["properties"]
     assert props["mur:levels"] == [7, 8, 9]
 
@@ -285,14 +285,14 @@ def test_a_crs_is_asserted_because_ghrsst_declares_none(tmp_path):
     COG step passes -a_srs EPSG:4326. The item says the same thing, so a
     client does not have to open the file to place it."""
     _granule_item(tmp_path)
-    props = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    props = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                         / "mur-l4-20261006-nrt.json").read_text())["properties"]
     assert props["proj:epsg"] == 4326
 
 
 def test_the_footprint_is_global(tmp_path):
     _granule_item(tmp_path)
-    item = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261006-nrt"
+    item = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261006-nrt"
                        / "mur-l4-20261006-nrt.json").read_text())
     assert item["bbox"] == [-180.0, -90.0, 180.0, 90.0]
 
@@ -335,7 +335,7 @@ def test_the_emitted_catalog_validates_against_pystac(tmp_path):
     for field in ("sst", "anom"):
         _touch(tmp_path, f"{STEM}_{field}.tif")
     _granule_item(tmp_path)
-    _run(tmp_path, "--collection", "mur-l4-sst",
+    _run(tmp_path, "--collection", "mur-sst-l4",
          "--item-id", "mur-cog-20261006-1km",
          "--datetime", "2026-10-06T09:00:00Z",
          "--asset", f"sst={STEM}_sst.tif",
@@ -373,10 +373,10 @@ def test_the_collection_declares_no_item_assets(tmp_path):
     tiled fine because it produces all five. Verified against the live API.
     """
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse", "--item-id", "i",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse", "--item-id", "i",
          "--datetime", "2026-10-09T09:00:00Z", "--asset", "sst=g_sst.tif")
     coll = json.loads(
-        (tmp_path / "mur-l4-browse" / "collection.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "collection.json").read_text())
     assert "item_assets" not in coll
 
 
@@ -384,11 +384,11 @@ def test_an_item_declares_only_the_assets_it_actually_has(tmp_path):
     """Every asset must carry an href. One without is what titiler dies on."""
     for field in ("sst", "anom"):
         _touch(tmp_path, f"g_{field}.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse", "--item-id", "i",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse", "--item-id", "i",
          "--datetime", "2026-10-09T09:00:00Z",
          "--asset", "sst=g_sst.tif", "--asset", "anom=g_anom.tif")
     item = json.loads(
-        (tmp_path / "mur-l4-browse" / "i" / "i.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "i" / "i.json").read_text())
     assert sorted(item["assets"]) == ["anom", "sst"]
     for key, asset in item["assets"].items():
         assert asset.get("href"), key
@@ -399,10 +399,10 @@ def test_every_asset_says_what_it_is(tmp_path):
     shows "Cloud-Optimized GeoTIFF image", which tells a reader nothing the
     icon did not."""
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261009-1km",
          "--datetime", "2026-10-09T09:00:00Z", "--asset", "sst=g_sst.tif")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261009-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261009-1km"
                        / "mur-cog-20261009-1km.json").read_text())
     description = item["assets"]["sst"]["description"]
     assert "Celsius" in description
@@ -414,12 +414,12 @@ def test_viewer_links_are_links_and_never_assets(tmp_path):
     dies on the first it cannot open. A PNG or an HTML page added as an asset
     would break the tiling these links exist to make reachable."""
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261009-1km",
          "--datetime", "2026-10-09T09:00:00Z",
          "--stac-collection", "u__mur-cog_1756__2.0.17",
          "--asset", "sst=g_sst.tif")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261009-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261009-1km"
                        / "mur-cog-20261009-1km.json").read_text())
 
     for asset in item["assets"].values():
@@ -434,10 +434,10 @@ def test_viewer_links_are_links_and_never_assets(tmp_path):
 def test_no_links_when_the_collection_id_is_unknown(tmp_path):
     """A link built from a guessed id looks right and 404s."""
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261009-1km",
          "--datetime", "2026-10-09T09:00:00Z", "--asset", "sst=g_sst.tif")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261009-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261009-1km"
                        / "mur-cog-20261009-1km.json").read_text())
     assert not [l for l in item["links"] if l["rel"] in ("preview", "alternate")]
 
@@ -455,12 +455,12 @@ def test_render_hints_are_carried_in_properties_too(tmp_path):
     """
     _touch(tmp_path, "g_sst.tif")
     _touch(tmp_path, "g_anom.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261011-1km",
          "--datetime", "2026-10-11T09:00:00Z",
          "--stac-collection", "u__mur-cog_1756__2.0.18",
          "--asset", "sst=g_sst.tif", "--asset", "anom=g_anom.tif")
-    props = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261011-1km"
+    props = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261011-1km"
                         / "mur-cog-20261011-1km.json").read_text())["properties"]
 
     assert set(props["renders"]) == {"sst", "anom"}
@@ -477,12 +477,12 @@ def test_renders_rescale_is_the_spec_type_not_titilers(tmp_path):
     its own default, which is the whole problem the block exists to fix.
     """
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261011-1km",
          "--datetime", "2026-10-11T09:00:00Z",
          "--stac-collection", "u__mur-cog_1756__2.0.18",
          "--asset", "sst=g_sst.tif")
-    item = json.loads((tmp_path / "mur-l4-browse" / "mur-cog-20261011-1km"
+    item = json.loads((tmp_path / "mur-sst-l4-browse" / "mur-cog-20261011-1km"
                        / "mur-cog-20261011-1km.json").read_text())
 
     assert item["properties"]["renders"]["sst"]["rescale"] == [[-2.0, 35.0]]
@@ -498,10 +498,10 @@ def test_the_render_extension_is_not_declared_without_renders(tmp_path):
     invalid. Caught by pystac, not by reading the schema.
     """
     _touch(tmp_path, "g.nc")
-    _run(tmp_path, "--collection", "mur-l4-sst",
+    _run(tmp_path, "--collection", "mur-sst-l4",
          "--item-id", "mur-l4-20261011-nrt",
          "--datetime", "2026-10-11T09:00:00Z", "--asset", "granule=g.nc")
-    item = json.loads((tmp_path / "mur-l4-sst" / "mur-l4-20261011-nrt"
+    item = json.loads((tmp_path / "mur-sst-l4" / "mur-l4-20261011-nrt"
                        / "mur-l4-20261011-nrt.json").read_text())
 
     assert "renders" not in item["properties"]
@@ -518,25 +518,25 @@ def test_the_collection_title_carries_the_version(tmp_path):
     ends in it.
     """
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261011-1km",
          "--datetime", "2026-10-11T09:00:00Z",
          "--stac-collection", "u__mur-cog_1756__2.0.19",
          "--asset", "sst=g_sst.tif")
     coll = json.loads(
-        (tmp_path / "mur-l4-browse" / "collection.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "collection.json").read_text())
     assert coll["title"].endswith(" v2.0.19"), coll["title"]
 
 
 def test_an_unknown_version_leaves_the_title_alone(tmp_path):
     """A fragment of a malformed id appended to the title helps nobody."""
     _touch(tmp_path, "g_sst.tif")
-    _run(tmp_path, "--collection", "mur-l4-browse",
+    _run(tmp_path, "--collection", "mur-sst-l4-browse",
          "--item-id", "mur-cog-20261011-1km",
          "--datetime", "2026-10-11T09:00:00Z",
          "--asset", "sst=g_sst.tif")
     coll = json.loads(
-        (tmp_path / "mur-l4-browse" / "collection.json").read_text())
+        (tmp_path / "mur-sst-l4-browse" / "collection.json").read_text())
     assert " v" not in coll["title"], coll["title"]
 
 
@@ -548,7 +548,7 @@ def test_shared_hrefs_are_alternate_links_not_properties():
     properties and its jobs failed with "Limit of total fields [1000] has
     been exceeded". Links are not indexed."""
     item = write_stac.build_item(
-        "i", "mur-l4-sst", "2026-12-09T09:00:00Z",
+        "i", "mur-sst-l4", "2026-12-09T09:00:00Z",
         {"data": "netcdf/a.nc"}, {"mur:mode": "nrt"},
         shared={"data": "s3://team/mur/l4/1km/2026/a.nc",
                 "data25": "s3://team/mur/l4/25km/2026/b.nc"})
@@ -558,3 +558,89 @@ def test_shared_hrefs_are_alternate_links_not_properties():
                     "title": "Team bucket copy: MUR L4 SST granule (1 km)",
                     "type": write_stac.NETCDF_TYPE}]
     assert not [k for k in item["properties"] if "shared" in k]
+
+
+# --- republishing ingested items into a team collection ---------------------
+
+def _ingested_l4(item_id="mur-l4-20261208-nrt"):
+    """An item as dps-stac serves it, 2.0.21 shape: absolute assets, MAAP's
+    ingest stamps, and the shared hrefs as properties."""
+    return {
+        "type": "Feature", "stac_version": "1.0.0", "id": item_id,
+        "collection": "jleach_jpl__mur-mrva_1756__2.0.21",
+        "geometry": write_stac.GLOBAL_GEOMETRY, "bbox": [-180, -90, 180, 90],
+        "properties": {
+            "datetime": "2026-12-08T09:00:00Z", "mur:mode": "nrt",
+            "created": "x", "processing:version": "2.0.21",
+            "maap-dps:username": "jleach_jpl", "maap-dps:tag": "t",
+            "mur:shared_href": "s3://team/mur/l4/1km/2026/a.nc",
+            "mur:shared_href_25km": "s3://team/mur/l4/25km/2026/b.nc",
+        },
+        "assets": {
+            "data": {"href": "s3://ws/u/dps_output/x/a.nc"},
+            "data25": {"href": "s3://ws/u/dps_output/x/b.nc"},
+            "dps-metadata": {"href": "s3://ws/u/dps_output/x/m.met.json"},
+        },
+        "links": [
+            {"rel": "self", "href": "https://dps-stac/collections/c/items/i"},
+            {"rel": "root", "href": "https://dps-stac/"},
+            {"rel": "preview", "href": "https://titiler/p.png"},
+            {"rel": "via", "href": "https://dps-stac/old", "title": "Originally"},
+        ],
+    }
+
+
+def test_a_republished_item_sheds_what_ingest_stamps():
+    """MAAP stamps these afresh; kept, they would name the original job --
+    and a property the shared DPS index has not seen fails the job."""
+    item = write_stac.republishable(_ingested_l4(), "mur-sst-l4")
+    assert item["collection"] == "mur-sst-l4"
+    assert set(item["properties"]) == {"datetime", "mur:mode"}
+    assert set(item["assets"]) == {"data", "data25"}
+    assert item["assets"]["data"]["href"] == "s3://ws/u/dps_output/x/a.nc"
+
+
+def test_2021_shared_properties_become_links():
+    item = write_stac.republishable(_ingested_l4(), "mur-sst-l4")
+    alt = {l["href"]: l["title"] for l in item["links"] if l["rel"] == "alternate"}
+    assert alt == {
+        "s3://team/mur/l4/1km/2026/a.nc":
+            "Team bucket copy: MUR L4 SST granule (1 km)",
+        "s3://team/mur/l4/25km/2026/b.nc":
+            "Team bucket copy: MUR25 L4 SST granule (0.25 deg)",
+    }
+
+
+def test_structural_links_point_into_the_new_catalog_and_others_survive():
+    item = write_stac.republishable(_ingested_l4(), "mur-sst-l4")
+    rels = [(l["rel"], l["href"]) for l in item["links"]]
+    assert ("self", "mur-l4-20261208-nrt.json") in rels
+    assert ("root", "../../catalog.json") in rels
+    assert not any("dps-stac/collections/c" in h for _, h in rels)
+    assert ("preview", "https://titiler/p.png") in rels
+    assert ("via", "https://dps-stac/old") in rels
+
+
+def test_republish_writes_one_catalog_for_the_team_collection(tmp_path):
+    spec = tmp_path / "items.json"
+    spec.write_text(json.dumps({"collection": "mur-sst-l4", "items": [
+        _ingested_l4("mur-l4-20261208-nrt"), _ingested_l4("mur-l4-20261207-nrt"),
+        _ingested_l4("mur-l4-20261207-nrt")]}))
+    out = tmp_path / "out"
+    assert write_stac.main(["--republish", str(spec), "--output-dir", str(out)]) == 0
+    catalog = json.loads((out / "catalog.json").read_text())
+    assert [l["href"] for l in catalog["links"] if l["rel"] == "child"] == [
+        "mur-sst-l4/collection.json"]
+    coll = json.loads((out / "mur-sst-l4" / "collection.json").read_text())
+    assert sorted(l["href"] for l in coll["links"] if l["rel"] == "item") == [
+        "mur-l4-20261207-nrt/mur-l4-20261207-nrt.json",
+        "mur-l4-20261208-nrt/mur-l4-20261208-nrt.json"]
+
+
+def test_republish_refuses_a_collection_that_is_not_the_teams(tmp_path):
+    spec = tmp_path / "items.json"
+    spec.write_text(json.dumps({"collection": "someone-else",
+                                "items": [_ingested_l4()]}))
+    assert write_stac.main(["--republish", str(spec),
+                            "--output-dir", str(tmp_path / "o")]) == 2
+    assert not (tmp_path / "o" / "catalog.json").exists()

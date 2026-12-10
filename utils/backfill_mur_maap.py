@@ -74,19 +74,21 @@ MRVA_ALGORITHM = "mur-mrva"
 # -- what already exists ----------------------------------------------------
 
 def mrva_collections(username, *, timeout=15.0):
-    """Every mur-mrva collection this user has, across all versions.
+    """Every collection holding this user's mur-mrva items.
 
-    find_collection() answers for one known version; a backfill has to span
-    all of them, since the version is part of the collection id and the point
-    is to not redo a day processed under an older one.
+    The team collection (stac.TEAM_COLLECTION), where every version from
+    2.0.23 publishes, plus each per-version collection from before it. A
+    backfill has to span all of them: the point is to not redo a day
+    processed under an older version.
     """
     url = f"{stac.DPS_STAC}/collections?limit=500"
     with urllib.request.urlopen(url, timeout=timeout) as fh:
         body = json.load(fh)
     prefix = f"{username.lower()}__{MRVA_ALGORITHM}"
-    return sorted(
-        str(c.get("id", "")) for c in body.get("collections") or []
-        if str(c.get("id", "")).lower().startswith(prefix))
+    ids = [str(c.get("id", "")) for c in body.get("collections") or []]
+    # Only when it exists: a search naming an unknown collection fails.
+    team = [stac.TEAM_COLLECTION] if stac.TEAM_COLLECTION in ids else []
+    return team + sorted(i for i in ids if i.lower().startswith(prefix))
 
 
 def published_item_ids(collections, *, timeout=30.0):

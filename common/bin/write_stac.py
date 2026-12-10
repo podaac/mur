@@ -46,7 +46,7 @@ LAYOUT
 
 USAGE
     write_stac.py --output-dir output \
-        --collection mur-l4-sst \
+        --collection mur-sst-l4 \
         --collection-title "MUR L4 SST analysis" \
         --collection-description "..." \
         --item-id mur-l4-20261006-nrt \
@@ -138,17 +138,21 @@ UNITS = {
 #   here -- keywords and providers. item_assets is NOT used; see
 #   build_collection for why it breaks tiling.
 #
-#   So the collection id is not the label. It is machine plumbing
-#   (<username>__<algorithm>__<version>), and the human-readable name is the
-#   title below. A browser listing shows the title; nothing but a URL shows
-#   the id.
+#   The ids are the team's collections, mur-sst-l4 and mur-sst-l4-browse,
+#   which MAAP keeps because the mur-sst-* prefix is granted to this
+#   project's users (mur_maap/stac.py TEAM_COLLECTION). For such a collection
+#   ingest loads the ITEMS ONLY: the collection metadata below is ignored, and
+#   is what to send MAAP's operators when asking them to set it. Before
+#   2.0.23 the ids were not granted, so ingest rewrote them to
+#   <username>__<algorithm>__<version>, a new collection per version, and the
+#   metadata below was used for each.
 #
 # Kept here rather than passed in as flags because it is prose with commas,
 # quotes and nested structure, and threading that through bash would be all
 # quoting and no clarity. The entrypoints name a collection; this says what
 # that collection is.
 COLLECTIONS = {
-    "mur-l4-sst": {
+    "mur-sst-l4": {
         "title": "MUR L4 Sea Surface Temperature Analysis",
         "description": (
             "Multi-scale Ultra-high Resolution (MUR) Level 4 foundation sea "
@@ -168,7 +172,7 @@ COLLECTIONS = {
              "url": "https://github.com/podaac/mur"},
         ],
     },
-    "mur-l4-browse": {
+    "mur-sst-l4-browse": {
         "title": "MUR L4 SST Browse Imagery",
         "description": (
             "Cloud-optimized GeoTIFF browse layers rendered from the MUR L4 "
@@ -534,12 +538,10 @@ def build_collection(collection_id, title, description, items,
     distinct source collection id among the items it is given, and a single
     matching Collection in the catalog hierarchy.
 
-    Its id is rewritten on ingest to
-    <username>__<algorithm_name>__<algorithm_version> -- and the algorithm
-    name there is the REGISTERED one, which MAAP suffixes
-    (mur-mrva_1756, not mur-mrva). So the id declared here never survives and
-    cannot be predicted from this file. The title is what a reader sees, and
-    it does survive; see COLLECTIONS above for what else does.
+    For the team ids (mur-sst-*) the id survives ingest and this document
+    is ignored -- only items are loaded. For any other id, ingest rewrites
+    it to <username>__<algorithm_name>__<algorithm_version> and uses this
+    document's metadata. See COLLECTIONS above.
     """
     items = sorted(items, key=lambda i: (i["properties"]["datetime"], i["id"]))
     datetimes = sorted(i["properties"]["datetime"] for i in items)
@@ -706,7 +708,118 @@ def _iso(text):
         timespec="seconds").replace("+00:00", "Z")
 
 
+# --- republishing already-ingested items ------------------------------------
+#
+# Moves items MAAP has already ingested -- into the old per-version
+# <user>__mur-<module>_<suffix>__<version> collections -- into the team
+# collections, without reprocessing anything. Nothing but a DPS job can
+# publish into a claimed collection: the ingester reads catalog.json from the
+# submitting user's dps_output and authorizes by the job's username. So a
+# cog job given --republish runs this instead of converting a granule.
+# utils/republish_team_stac.py chooses the items and submits the job.
+
+# Stamped by MAAP's ingester on every item; it stamps them afresh on the
+# republished copy. Kept, they would be stale or name the wrong job.
+INGEST_PROPERTIES = ("created", "processing:version")
+INGEST_PROPERTY_PREFIXES = ("maap-dps:",)
+INGEST_ASSETS = ("dps-metadata",)
+# Rewritten below to point inside this catalog; the API's are absolute
+# dps-stac URLs for the old collection.
+STRUCTURAL_RELS = ("root", "parent", "self", "collection", "item", "child")
+# 2.0.21 wrote these as properties, which DPS's shared index refused (see
+# shared_links). A republished item carries them as links instead.
+LEGACY_SHARED_PROPERTIES = {"mur:shared_href": "data",
+                            "mur:shared_href_25km": "data25"}
+
+
+def republishable(item, collection):
+    """A copy of an ingested item, ready for write_catalog into `collection`.
+
+    Asset hrefs stay absolute -- they point at the granules where the
+    original job staged them, so nothing is copied. Links that are not
+    structural (alternate, preview, via) are kept.
+    """
+    item = json.loads(json.dumps(item))
+    props = item.get("properties") or {}
+    if not item.get("id") or not props.get("datetime") or not item.get("assets"):
+        raise ValueError("not a publishable item: %r" % item.get("id"))
+
+    shared = {asset: props.pop(prop)
+              for prop, asset in LEGACY_SHARED_PROPERTIES.items()
+              if props.get(prop)}
+    for key in list(props):
+        if key in INGEST_PROPERTIES or key.startswith(INGEST_PROPERTY_PREFIXES):
+            del props[key]
+    for key in INGEST_ASSETS:
+        item["assets"].pop(key, None)
+
+    kept = [l for l in item.get("links") or []
+            if l.get("rel") not in STRUCTURAL_RELS]
+    have = {l.get("href") for l in kept}
+    kept += [l for l in shared_links(shared, item["assets"])
+             if l["href"] not in have]
+    item["links"] = [
+        {"rel": "root", "href": "../../catalog.json",
+         "type": "application/json"},
+        {"rel": "collection", "href": "../collection.json",
+         "type": "application/json"},
+        {"rel": "parent", "href": "../collection.json",
+         "type": "application/json"},
+        {"rel": "self", "href": "%s.json" % item["id"],
+         "type": "application/geo+json"},
+    ] + kept
+    item["collection"] = collection
+    item["properties"] = props
+    return item
+
+
+def republish(items_path, output_dir):
+    """Write a catalog.json republishing the items in `items_path`.
+
+    The file is {"collection": <team collection>, "items": [<item>, ...]},
+    as utils/republish_team_stac.py writes it. One collection per file,
+    because a catalog here holds exactly one.
+    """
+    with open(items_path) as fh:
+        spec = json.load(fh)
+    collection = spec.get("collection") or ""
+    if collection not in COLLECTIONS:
+        print("write_stac: refusing to republish into %r, which is not one "
+              "of %s" % (collection, sorted(COLLECTIONS)), file=sys.stderr)
+        return 2
+    items, seen = [], set()
+    for raw in spec.get("items") or []:
+        try:
+            item = republishable(raw, collection)
+        except ValueError as exc:
+            print("write_stac: skipping: %s" % exc, file=sys.stderr)
+            continue
+        if item["id"] in seen:
+            print("write_stac: duplicate item %s; keeping the first"
+                  % item["id"], file=sys.stderr)
+            continue
+        seen.add(item["id"])
+        items.append(item)
+    if not items:
+        print("write_stac: nothing to republish", file=sys.stderr)
+        return 2
+    meta = COLLECTIONS[collection]
+    write_catalog(output_dir, collection, meta["title"], meta["description"],
+                  items)
+    print("STAC: republishing %d item(s) into %s" % (len(items), collection))
+    return 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if "--republish" in argv:
+        rp = argparse.ArgumentParser(
+            description="Republish ingested items into a team collection")
+        rp.add_argument("--republish", required=True, metavar="ITEMS_JSON")
+        rp.add_argument("--output-dir", required=True)
+        ra = rp.parse_args(argv)
+        return republish(ra.republish, ra.output_dir)
+
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--output-dir", required=True)
     p.add_argument("--collection", required=True)

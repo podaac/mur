@@ -265,8 +265,9 @@ assert_eq "the empty-output check comes before the metadata step" \
 assert_eq "a metadata failure does not fail the job" \
     "1" "$(grep -c 'the COGs above are unaffected' "$ENTRYPOINT")"
 
+# Every call -- the normal item and --republish -- and none from elsewhere.
 assert_eq "the emitter is read from the shared location all modules use" \
-    "1" "$(grep -c 'COMMON_DIR/write_stac.py' "$ENTRYPOINT")"
+    "2 0" "$(grep -c 'python3 "\$COMMON_DIR/write_stac.py"' "$ENTRYPOINT") $(grep 'python3 .*write_stac.py' "$ENTRYPOINT" | grep -vc 'COMMON_DIR/write_stac.py')"
 
 # --- the conversion assigns a CRS ------------------------------------------
 #
@@ -279,6 +280,32 @@ assert_eq "gdal_translate assigns EPSG:4326" \
 
 assert_eq "it assigns rather than reprojects (-a_srs, not -t_srs)" \
     "0" "$(grep -c -- '-t_srs' "$ENTRYPOINT")"
+
+# --- --republish -------------------------------------------------------------
+#
+# Republishes already-ingested items into a team collection instead of
+# converting a granule (utils/republish_team_stac.py). --granule is then not
+# required, and the job's only product is the catalog.
+
+assert_eq "--republish stands in for --granule" \
+    "0" "$(run_case "parse_args --republish s3://b/items.json >/dev/null 2>&1; echo \$?")"
+assert_eq "without either, parsing fails" \
+    "1" "$(run_case "parse_args >/dev/null 2>&1; echo \$?")"
+
+rp_dir="$(mktemp -d)"
+cat > "$rp_dir/items.json" <<'JSON'
+{"collection": "mur-sst-l4-browse", "items": [
+ {"type": "Feature", "stac_version": "1.0.0", "id": "mur-cog-20261201-1km",
+  "geometry": null, "bbox": [-180, -90, 180, 90],
+  "properties": {"datetime": "2026-12-01T09:00:00Z", "created": "x"},
+  "assets": {"sst": {"href": "s3://ws/u/dps_output/x/sst.tif"}}, "links": []}]}
+JSON
+MUR_OUTPUT_ROOT="$rp_dir/out" TMP_DIR="$rp_dir/tmp" run_case \
+    "REPUBLISH='$rp_dir/items.json'; main" >/dev/null 2>&1
+assert_eq "republish writes the team browse catalog and converts nothing" \
+    "1 0" \
+    "$([[ -f "$rp_dir/out/mur-sst-l4-browse/mur-cog-20261201-1km/mur-cog-20261201-1km.json" ]] && echo 1 || echo 0) $(find "$rp_dir/out" -name '*.tif' | wc -l | tr -d ' ')"
+rm -rf "$rp_dir"
 
 echo ""
 if [[ "$FAILURES" -eq 0 ]]; then

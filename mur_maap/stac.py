@@ -40,7 +40,23 @@ GLOBAL_GEOMETRY = {
     ]],
 }
 
-DEFAULT_COLLECTION = "mur-l4-sst"
+# The team's collections in MAAP's DPS STAC, one per product, the same for
+# every algorithm version. MAAP keeps an item's declared collection only when
+# it matches a prefix granted to the submitting user -- mur-sst-* for this
+# project (USER_STAC_COLLECTION_ID_REGISTRY in maap-eoapi) -- and otherwise
+# files it under <user>__<algorithm>__<version>, a new collection per
+# version. Item ids carry no version, and the loader upserts, so a date
+# rerun under a newer version replaces its item rather than adding one.
+#
+# Permanent: an id is in every item and every saved URL. Do not rename.
+# Repeated in common/bin/write_stac.py and the two entrypoints, which run in
+# containers that cannot import this package.
+TEAM_COLLECTION = "mur-sst-l4"
+TEAM_BROWSE_COLLECTION = "mur-sst-l4-browse"
+TEAM_COLLECTION_FOR = {"mur-mrva": TEAM_COLLECTION,
+                       "mur-cog": TEAM_BROWSE_COLLECTION}
+
+DEFAULT_COLLECTION = TEAM_COLLECTION
 STAC_VERSION = "1.0.0"
 
 # The analysis is nominally valid at 09:00 UTC, matching the timestamp

@@ -38,6 +38,7 @@ GRANULE=""
 FIELDS=""
 MODE=""
 STAC_COLLECTION=""
+REPUBLISH=""
 DEBUG_MODE=0
 
 usage() {
@@ -54,6 +55,11 @@ usage() {
     echo "             the item gains map and preview links; without it they"
     echo "             are omitted, because a container cannot work the id"
     echo "             out for itself and a guessed link 404s."
+    echo "  --republish"
+    echo "             s3:// href to a JSON list of already-ingested items."
+    echo "             Converts nothing: writes a catalog.json republishing"
+    echo "             them into a team collection. Replaces --granule."
+    echo "             Written by utils/republish_team_stac.py."
 }
 
 parse_args() {
@@ -64,13 +70,14 @@ parse_args() {
             --fields)  FIELDS="$2";  shift 2 ;;
             --mode)    MODE="$2";    shift 2 ;;
             --stac-collection) STAC_COLLECTION="$2"; shift 2 ;;
+            --republish) REPUBLISH="$2"; shift 2 ;;
             --debug)   DEBUG_MODE=1; shift ;;
             -h|--help) usage; exit 0 ;;
             *) echo "ERROR: Unknown argument: $1" >&2; usage; return 1 ;;
         esac
     done
-    if [[ -z "$GRANULE" ]]; then
-        echo "ERROR: --granule is required" >&2
+    if [[ -z "$GRANULE" && -z "$REPUBLISH" ]]; then
+        echo "ERROR: --granule (or --republish) is required" >&2
         usage
         return 1
     fi
@@ -349,7 +356,7 @@ write_stac() {
 
     if ! python3 "$COMMON_DIR/write_stac.py" \
             --output-dir "$out" \
-            --collection mur-l4-browse \
+            --collection mur-sst-l4-browse \
             "${published[@]+"${published[@]}"}" \
             --item-id "$item" \
             --datetime "$dt" \
@@ -357,6 +364,16 @@ write_stac() {
         echo "STAC: metadata generation failed; the COGs above are unaffected" >&2
     fi
     return 0
+}
+
+# Republish already-ingested items into a team collection; see
+# common/bin/write_stac.py's republish(). Unlike write_stac, fatal on
+# failure: publishing is this job's only product.
+republish() {
+    local out="$1" scratch="$2"
+    local items
+    items="$(localize_input republish "$REPUBLISH" "$scratch")" || return 1
+    python3 "$COMMON_DIR/write_stac.py" --republish "$items" --output-dir "$out"
 }
 
 main() {
@@ -367,6 +384,11 @@ main() {
 
     local scratch="${TMP_DIR:-/tmp/cog_tmp}"
     mkdir -p "$scratch"
+
+    if [[ -n "$REPUBLISH" ]]; then
+        republish "$out" "$scratch"
+        exit $?
+    fi
 
     local src
     src="$(localize_input granule "$GRANULE" "$scratch")" || exit 1

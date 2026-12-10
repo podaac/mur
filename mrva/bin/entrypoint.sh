@@ -371,7 +371,7 @@ write_stac() {
 
     local -a args=(
         --output-dir "$root"
-        --collection mur-l4-sst
+        --collection mur-sst-l4
         --item-id "mur-l4-${ts:0:8}-${MODE}"
         --datetime "$dt"
         --property "mur:mode=$MODE"

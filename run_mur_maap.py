@@ -708,33 +708,18 @@ class MAAPOrchestrator:
         suffix = stac.registration_suffix(name)
         if suffix and suffix != self._suffix:
             self._suffix = suffix
-            # Logged so it can be pinned in the config. A run that submits
-            # only cog never sees an mrva output path and so never learns
-            # this, which is why its items came out with no viewer links.
-            logger.info("    MAAP registration suffix is %s; set "
-                        "maap.registration_suffix to keep cog-only runs "
-                        "from losing their viewer links", suffix)
+            logger.debug("    MAAP registration suffix is %s", suffix)
 
     def _published_collection(self, module: str) -> str:
-        """The collection id MAAP will assign to `module`, or "" if unknown.
+        """The STAC collection `module`'s items are published into.
 
-        Empty is a real answer and the caller must treat it as one: a link
-        built from a guessed suffix looks right and 404s, which is worse than
-        no link at all.
+        The team's fixed collection (stac.TEAM_COLLECTION_FOR): the same for
+        every algorithm version, so links built from it keep working across
+        version bumps. Until 2.0.23 this had to predict MAAP's per-version
+        <user>__<algorithm>_<suffix>__<version> id, and returned "" when it
+        could not.
         """
-        user = self.username
-        if not user:
-            return ""
-        registered = self._registered.get(module)
-        if not registered:
-            suffix = self._suffix or str(
-                self.config.get("maap", {}).get("registration_suffix") or "")
-            if not suffix:
-                return ""
-            registered = f"{module}{suffix}"
-        version = str(self.config.get("maap", {}).get("algorithm_version")
-                      or ALGORITHM_VERSION)
-        return stac.dps_collection_id(user, registered, version)
+        return stac.TEAM_COLLECTION_FOR.get(module, "")
 
     def _cog_args(self, granule_href: str, mode: str) -> Dict[str, str]:
         """Inputs for one mur-cog job.
@@ -766,10 +751,6 @@ class MAAPOrchestrator:
         nothing here is allowed to make a successful run look failed.
         """
         user = self.username
-        if not user:
-            return
-        version = str(self.config.get("maap", {}).get("algorithm_version")
-                      or ALGORITHM_VERSION)
         day = f"{process_date:%Y%m%d}"
 
         wanted = [("granules", "mur-mrva", f"mur-l4-{day}-{mode}", None)]
@@ -798,8 +779,9 @@ class MAAPOrchestrator:
         # Last, and version-independent: every collection this user has
         # published, which keeps working across the version bumps that fork a
         # new collection each time.
-        logger.info("      %-12s %s", "all of yours",
-                    stac.dps_user_catalog_browser(user))
+        if user:
+            logger.info("      %-12s %s", "all of yours",
+                        stac.dps_user_catalog_browser(user))
         logger.info("      ingestion runs after stage-out on MAAP's "
                     "schedule, so a link can 404 for a while; `python "
                     "utils/mur_stac.py` confirms what is live")

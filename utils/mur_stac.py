@@ -59,10 +59,17 @@ def _version_key(version: str):
 
 
 def mur_collections(username=None):
-    """Every ingested MUR collection, newest version first."""
+    """Every ingested MUR collection: the team's first, then the older
+    per-version ones, newest version first."""
     body = _get(f"{stac.DPS_STAC}/collections?limit=500")
-    found = []
+    team_module = {v: k for k, v in stac.TEAM_COLLECTION_FOR.items()}
+    team, found = [], []
     for collection in body.get("collections") or []:
+        cid = str(collection.get("id", ""))
+        if cid in team_module:
+            team.append({"id": cid, "title": collection.get("title") or "",
+                         "module": team_module[cid], "version": "all"})
+            continue
         match = COLLECTION.match(str(collection.get("id", "")))
         if not match:
             continue
@@ -76,7 +83,7 @@ def mur_collections(username=None):
         })
     found.sort(key=lambda c: (_version_key(c["version"]), c["module"]),
                reverse=True)
-    return found
+    return sorted(team, key=lambda c: c["module"], reverse=True) + found
 
 
 def items(collection_id, limit=500):
@@ -192,7 +199,7 @@ def main(argv=None) -> int:
         print(json.dumps(report, indent=2))
         return 0
 
-    users = sorted({c["id"].split("__")[0] for c in report})
+    users = sorted({c["id"].split("__")[0] for c in report if "__" in c["id"]})
     for user in users:
         print(f"everything {user} has published:")
         print(f"  {stac.dps_user_catalog_browser(user)}")

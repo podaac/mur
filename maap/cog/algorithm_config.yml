@@ -53,8 +53,9 @@ inputs:
     label: L4 granule
     doc: >
       s3:// href to one MUR L4 NetCDF granule, either the 1 km MUR-GLOB
-      product or its MUR25-GLOB sibling.
-    type: string
+      product or its MUR25-GLOB sibling. Required unless republish is given.
+    type: string?
+    default: ""
   - name: fields
     label: Fields
     doc: >
@@ -62,6 +63,15 @@ inputs:
       default from the product: sst,anom for the 1 km granule, where each
       field is ~400 MB compressed, and all five for MUR25, where they are
       trivial.
+    type: string?
+    default: ""
+  - name: republish
+    label: Republish items
+    doc: >
+      Optional s3:// href to a JSON file of already-ingested STAC items, as
+      utils/republish_team_stac.py writes it. Given it, the job converts
+      nothing and instead publishes those items into the team collection the
+      file names (mur-sst-l4 or mur-sst-l4-browse). Empty for a normal run.
     type: string?
     default: ""
   - name: stac-collection
