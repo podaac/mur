@@ -41,8 +41,7 @@ run_command: /opt/mrva/bin/entrypoint.sh
 # Still put mrva on maap-dps-worker-64gb, not -32gb. 30.77 GiB against a
 # 32 GiB pool leaves ~1.2 GiB for MATLAB, which is still resident while the
 # Fortran runs, plus the OS -- that is not headroom, it is a coin flip. On
-# 64 GiB there is 33 GiB spare. The larger pool, maap-dps-worker-32vcpu-64gb,
-# remains unusable: its workers cannot reach the Docker socket.
+# 64 GiB there is 33 GiB spare.
 #
 # Every earlier version of this comment, and the memory analysis it cited, was
 # 17.4x too high: that document's table is shifted two levels, so its "L=9,

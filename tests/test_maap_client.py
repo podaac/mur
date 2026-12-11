@@ -341,8 +341,7 @@ def test_the_override_reaches_the_submission():
 
 def test_the_submit_log_names_the_queue(caplog):
     """Which pool a job ran on is the first question asked when it dies for an
-    environmental reason -- mrva's repeated "permission denied ...
-    /var/run/docker.sock" is a property of the worker, not of the job. The
+    environmental reason, a property of the worker rather than the job. The
     queue also comes from the operator's own config.maap.json, which is not in
     this repo, so without it in the log there is no way to tell a stale config
     from a genuine failure on the intended queue.

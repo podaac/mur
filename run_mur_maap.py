@@ -1603,60 +1603,6 @@ def _print_job_plan(config: Dict, days, reference_today, args) -> None:
         print(f"   workspace bucket.)")
 
 
-# Empirically broken pools, mapped to what is wrong with them. Proven by A/B
-# on 2026-09-22: an unmodified mur-landice job that had just succeeded on a
-# small queue failed on 32vcpu-64gb with "permission denied ...
-# /var/run/docker.sock" -- same image, same CWL, same inputs, same version.
-# cwltool cannot reach the Docker daemon there, so no MUR job can run on it at
-# all. Nothing in MAAP's docs mentions Docker access varying by pool, so this
-# is knowledge that exists only here until ops confirms it.
-BROKEN_QUEUES = {
-    "maap-dps-worker-32vcpu-64gb":
-        "its workers cannot reach /var/run/docker.sock, so cwltool fails to "
-        "pull the image and every job dies before the container starts",
-    # 2026-09-25, job at 23:23Z: an unmodified mur-mrva 2.0.6 submitted with
-    # --queue maap-dps-worker-64gb failed with the same docker.sock permission
-    # denied, at the same point -- before the image was pulled. The same image
-    # and CWL had run for over an hour on maap-dps-worker-32gb minutes earlier,
-    # reaching L=10.
-    #
-    # Weaker evidence than the entry above, which was established by A/B: this
-    # is ONE observation, and the previous single-sample verdict on this pool
-    # (a MAAP API connection refused) turned out to be transient. Confirm with
-    # a cheap job -- --execute iquam --queue maap-dps-worker-64gb on a day not
-    # already in the bucket -- and delete this entry if it passes.
-    #
-    # If it holds, MAAP has no working pool above 32 GB, which is a platform
-    # problem rather than a queue quirk, and the ops ticket becomes the
-    # critical path for reaching L=11 at all.
-    "maap-dps-worker-64gb":
-        "its workers appear to hit the same /var/run/docker.sock permission "
-        "denial as 32vcpu-64gb, so no MUR job gets as far as starting "
-        "(observed once, 2026-09-25 -- see the note in the source)",
-}
-
-
-def _warn_about_broken_queues(queue: str, queues: Optional[Dict[str, str]]) -> None:
-    """Say so at submit time rather than letting the job discover it.
-
-    A job sent here still takes minutes to fail, and fails with a Docker error
-    that looks like an image or registry problem rather than a queue problem --
-    which is exactly how it cost an afternoon the first time. This is a warning
-    and not a refusal because putting a known-good job on a suspect pool is a
-    legitimate diagnostic, and that experiment is how the entry above was
-    established in the first place.
-    """
-    targets = {"the default queue": queue}
-    targets.update({p: q for p, q in (queues or {}).items()})
-    for who, q in targets.items():
-        if q in BROKEN_QUEUES:
-            logger.warning(
-                "%s is %s, which is known to be broken: %s. Change it in your "
-                "config.maap.json (maap.queue / maap.queues) unless you are "
-                "deliberately testing this pool.",
-                who, q, BROKEN_QUEUES[q])
-
-
 def resolve_version(config: Dict) -> Tuple[str, bool]:
     """The algorithm version jobs will run, and whether a config overrode it.
 
@@ -1738,7 +1684,6 @@ def build_client(config: Dict, args):
             version, ALGORITHM_VERSION, version)
 
     queues = None if args.queue else maap_cfg.get("queues")
-    _warn_about_broken_queues(queue, queues)
 
     return MaapPyClient(
         queue=queue,
@@ -1955,30 +1900,8 @@ def _print_sizing_note() -> None:
     print("maap-dps-worker-32gb, and 32gb meant 32 GB = 29.8 GiB, not 32 GiB.")
     print("The 2.2 GiB difference is roughly the whole shortfall.")
     print()
-    print("BOTH 64 GB pools are unusable as of 2026-09-25. Every job sent to")
-    print("maap-dps-worker-32vcpu-64gb or maap-dps-worker-64gb dies before our")
-    print("container starts: cwltool -- MAAP's, on the worker, not ours -- gets")
-    print("permission denied on /var/run/docker.sock for both the inspect and")
-    print("the pull, so our image is never even downloaded. The same package")
-    print("succeeds on the small queues minutes either side.")
-    print()
-    print("Two permissions, and only one of them is known good. Submitting is")
-    print("authorised: validate_or_get_queue refuses a queue you lack with")
-    print("HTTP 400 and creates no job, and these jobs got ids and reached a")
-    print("worker. What fails is the job process's permission ON that worker.")
-    print("Whether that is a broken pool or an account not fully provisioned")
-    print("on it is open, and worth asking as the latter.")
-    print()
-    print("A mechanism that fits: _docker_params.json shows a ROOTLESS socket,")
-    print("/run/user/1000/docker.sock, bind-mounted in as /var/run/docker.sock,")
-    print("with the job reporting uid 0. Root would normally bypass the check,")
-    print("so user-namespace remapping would explain it -- root inside mapping")
-    print("to an unprivileged uid outside, unable to open uid 1000's socket. If")
-    print("the small pools and the 64 GB pools differ there, that is a config")
-    print("difference ops can look up rather than reproduce.")
-    print()
-    print("So there is currently no pool that completes a full L=2..11 run.")
-    print("Up to L=10 works on maap-dps-worker-32gb.")
+    print("So mrva goes on maap-dps-worker-64gb, which runs the full")
+    print("L=2..11 with ~30 GiB to spare.")
 
 
 def init_config(dest: str) -> int:

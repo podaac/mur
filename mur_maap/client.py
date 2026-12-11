@@ -389,9 +389,8 @@ class MaapPyClient(MAAPClient):
         # The queue is named on every submit, not just on failure. Which pool
         # a job landed on is otherwise invisible in the log, and it is the
         # first thing you need when a job dies for an environmental reason
-        # rather than a scientific one -- the 32vcpu-64gb workers cannot reach
-        # /var/run/docker.sock, so "which queue was that?" has been the opening
-        # question of every mrva post-mortem. It is also the one setting that
+        # rather than a scientific one, so "which queue was that?" is the
+        # opening question of every mrva post-mortem. It is also the one setting that
         # lives in the operator's own config.maap.json rather than in this
         # repo, so the log is the only place the two can be reconciled.
         if status in DEDUPED:
