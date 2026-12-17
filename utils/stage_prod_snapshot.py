@@ -1,8 +1,17 @@
 #!/usr/bin/env python3
 """Bring a prod run snapshot to S3 and turn it into a frozen regression case.
 
-capture_prod_run.py writes the snapshot on the prod side. This runs where both
-ssh to prod and MAAP credentials work (your laptop):
+capture_prod_run.py writes the snapshot on the prod side. Two ways to get it
+to S3:
+
+  ON THE CAPTURE HOST (it has a MAAP token, e.g. the host that runs
+  cron_mur_maap.sh, and can read the snapshot root):
+
+  publish  every complete snapshot under --snap-root that is not in S3 yet:
+           verify, then build. Idempotent and locked, so it can run from cron
+           as often as you like (utils/cron_publish_snapshots.sh).
+
+  FROM A THIRD MACHINE (ssh to the capture host plus MAAP credentials):
 
   pull    rsync <snap-root>/<YYYYMMDD>/ plus the L2P pool files it references
   verify  check every file against files.json, and every pool file against
@@ -12,13 +21,28 @@ ssh to prod and MAAP credentials work (your laptop):
           <dest>/<YYYYMMDD>/case.json for run_mur_maap.py --frozen-case
   all     pull, verify, build
 
+  python utils/stage_prod_snapshot.py publish --snap-root /path/to/mur_snapshots
   python utils/stage_prod_snapshot.py all --run-date 2026-10-24 \\
       --host <user>@<capture host> --snap-root /path/to/mur_snapshots \\
-      --local ~/mur_snapshots --dest s3://nasa-maap-mur-sst/regression
+      --local ~/mur_snapshots
 
-In S3 a granule lives at l2p_pool/<SENSOR>/<md5>/<name>. It is shared across
-cases, and its basename is the granule's real name, which is what the
-container's localize_manifest and SensorTable's filename patterns need.
+WHERE IT GOES
+  --dest defaults to <team bucket>/regression. The team bucket is looked up
+  among the paths the MAAP token is authorized for (maap.team_bucket in
+  --config, as for run_mur_maap.py), so no bucket name lives in this script
+  or in a crontab.
+
+  <dest>/<YYYYMMDD>/snapshot/   the snapshot as captured; run.json is written
+                                last, so its presence means the upload finished
+  <dest>/<YYYYMMDD>/case.json   the frozen case (not with --snapshot-only)
+  <dest>/l2p_pool/<SENSOR>/<md5>/<name>   granules, shared across cases
+
+  A granule's basename is its real name, which is what the container's
+  localize_manifest and SensorTable's filename patterns need.
+
+  --snapshot-only uploads just the snapshot: enough for
+  compare_maap_prod_inputs.py --prod-snapshot to read prod's side in a MAAP
+  workspace, without the L2P granules a replay needs (most of the volume).
 """
 import argparse
 import concurrent.futures
@@ -155,10 +179,12 @@ def cmd_pull(a):
     return 0
 
 
-def verify(snap: LocalSnapshot, jobs=8) -> List[str]:
+def verify(snap: LocalSnapshot, jobs=8, pool=True) -> List[str]:
     """Problems found, empty when every byte is what prod hashed."""
     checks = [(snap.dir / f["rel"], f["md5"], f["rel"]) for f in snap.files()]
-    checks += [(snap.pool / s / n / m, m, f"l2p_pool/{s}/{n}") for s, n, m in snap.pool_refs()]
+    if pool:
+        checks += [(snap.pool / s / n / m, m, f"l2p_pool/{s}/{n}")
+                   for s, n, m in snap.pool_refs()]
 
     def one(item):
         path, want, label = item
@@ -281,6 +307,7 @@ def build_case(snap: LocalSnapshot, dest: str) -> Tuple[Dict, Dict[str, Dict[str
 class S3:
     def __init__(self, dry_run=False):
         self.dry_run = dry_run
+        self.workspace = None
         if dry_run:
             self.s3 = None
             return
@@ -289,8 +316,9 @@ class S3:
         from mur_maap.version import ALGORITHM_VERSION
         if not auth.load():
             raise SystemExit("No MAAP token: set MAAP_PGT or write ~/.maap-token")
-        self.s3 = MaapPyClient(queue="__read_only__",
-                               version=ALGORITHM_VERSION).workspace.s3()
+        self.workspace = MaapPyClient(queue="__read_only__",
+                                      version=ALGORITHM_VERSION).workspace
+        self.s3 = self.workspace.s3()
 
     @staticmethod
     def split(uri):
@@ -328,38 +356,83 @@ class S3:
             self.s3.copy_object(Bucket=db, Key=dk, CopySource={"Bucket": sb, "Key": sk})
 
 
+# Shown, never used, when a dry run has no credentials to look the bucket up.
+DRY_RUN_DEST = "s3://<team bucket>/regression"
+
+
+def load_config(path) -> Dict:
+    """The pipeline config, for maap.team_bucket; {} when there is none,
+    which searches the account's team buckets for the project's name."""
+    p = pathlib.Path(path).expanduser() if path else None
+    if p and p.is_file():
+        return json.loads(p.read_text())
+    return {}
+
+
+def resolve_dest(a, s3: "S3") -> str:
+    """--dest as given, else <team bucket>/regression from the token."""
+    if a.dest:
+        return a.dest.rstrip("/")
+    if s3.workspace is None:
+        return DRY_RUN_DEST
+    from mur_maap.workspace import regression_root_for
+    root = regression_root_for(load_config(a.config), s3.workspace)
+    if not root:
+        raise SystemExit(
+            "No team bucket found among the paths this MAAP token is authorized "
+            "for (see maap.team_bucket in config.maap.example.json). Pass --dest "
+            "s3://... to name one.")
+    return root
+
+
 def upload_all(s3: S3, jobs: List[Tuple[pathlib.Path, str]], workers=8) -> int:
     with concurrent.futures.ThreadPoolExecutor(workers) as ex:
         return sum(ex.map(lambda j: s3.put_file(*j), jobs))
 
 
-def cmd_build(a):
-    snap = LocalSnapshot(a.local, a.run_date)
-    if not a.skip_verify:
-        problems = verify(snap)
-        if problems:
-            raise SystemExit(f"{len(problems)} file(s) fail verification; run "
-                             f"`verify` to list them")
-    case, plan = build_case(snap, a.dest)
-    case_root = f"{a.dest.rstrip('/')}/{stamp(a.run_date)}"
-    s3 = S3(dry_run=a.dry_run)
-
-    files = [(snap.dir / f["rel"], f"{case_root}/snapshot/{f['rel']}") for f in snap.files()]
-    for extra in ("run.json", "files.json", "logs/nrtMRVA.log"):
-        if (snap.dir / extra).exists():
-            files.append((snap.dir / extra, f"{case_root}/snapshot/{extra}"))
+def snapshot_uploads(snap: LocalSnapshot, case_root: str):
+    """(data files, metadata files) to send. The metadata goes second and
+    run.json last of all, so a reader that finds run.json in S3 finds the whole
+    snapshot -- and publish's "already there" check can rely on it."""
+    data = [(snap.dir / f["rel"], f"{case_root}/snapshot/{f['rel']}") for f in snap.files()]
+    meta = []
     for t in snap.day_tags():
         for name in ("trigger.json", "l2p.json"):
             p = snap.dir / "days" / t / name
             if p.exists():
-                files.append((p, f"{case_root}/snapshot/days/{t}/{name}"))
-    print(f"uploading {len(files)} snapshot file(s)")
-    n = upload_all(s3, files)
-    pool = [(snap.pool / s / nm / m, pool_href(a.dest, s, nm, m)) for s, nm, m in snap.pool_refs()]
-    print(f"uploading {len(pool)} pool granule(s) (already present are skipped)")
-    n += upload_all(s3, pool)
-    print(f"  {n} object(s) sent")
+                meta.append((p, f"{case_root}/snapshot/days/{t}/{name}"))
+    for extra in ("logs/nrtMRVA.log", "files.json", "run.json"):
+        if (snap.dir / extra).exists():
+            meta.append((snap.dir / extra, f"{case_root}/snapshot/{extra}"))
+    return data, meta
 
+
+def build_one(snap: LocalSnapshot, dest: str, s3: S3, *, snapshot_only=False,
+              skip_verify=False) -> str:
+    """Upload one snapshot (and, unless snapshot_only, make it a case).
+    Returns the href of what marks it done."""
+    if not skip_verify:
+        problems = verify(snap, pool=not snapshot_only)
+        if problems:
+            for p in problems[:20]:
+                print("  " + p)
+            raise SystemExit(f"{len(problems)} file(s) fail verification; not uploading")
+    case_root = f"{dest.rstrip('/')}/{stamp(snap.run_date)}"
+    data, meta = snapshot_uploads(snap, case_root)
+    print(f"uploading {len(data)} snapshot file(s) to {case_root}/snapshot/")
+    n = upload_all(s3, data)
+    if not snapshot_only:
+        pool = [(snap.pool / s / nm / m, pool_href(dest, s, nm, m))
+                for s, nm, m in snap.pool_refs()]
+        print(f"uploading {len(pool)} pool granule(s) (already present are skipped)")
+        n += upload_all(s3, pool)
+    for path, uri in meta:                 # in order: run.json last
+        n += s3.put_file(path, uri)
+    print(f"  {n} object(s) sent")
+    if snapshot_only:
+        return f"{case_root}/snapshot/run.json"
+
+    case, plan = build_case(snap, dest)
     for variant, keys in plan.items():
         root = case["roots"][variant]
         print(f"seeding {variant}: {len(keys)} object(s) -> {root}")
@@ -369,22 +442,123 @@ def cmd_build(a):
     s3.put_json(case, f"{case_root}/case.json")
     for note in case["notes"]:
         print("  note:", json.dumps(note))
-    print(f"\ncase ready: {case_root}/case.json")
-    print(f"  python utils/regress_mur_maap.py run --case {case_root}/case.json "
-          f"--config config.maap.json --variant both")
+    return f"{case_root}/case.json"
+
+
+def done_marker(dest: str, run_date: datetime.date, snapshot_only: bool) -> str:
+    case_root = f"{dest.rstrip('/')}/{stamp(run_date)}"
+    return f"{case_root}/snapshot/run.json" if snapshot_only else f"{case_root}/case.json"
+
+
+def print_next_steps(marker: str, run_date: datetime.date):
+    if marker.endswith("case.json"):
+        print(f"\ncase ready: {marker}")
+        print(f"  python utils/regress_mur_maap.py run --case {marker} "
+              f"--config config.maap.json --variant both")
+    else:
+        print(f"\nsnapshot ready: {marker}")
+    day = run_date - datetime.timedelta(days=1)
+    print(f"  python utils/compare_maap_prod_inputs.py --date {day} --prod-snapshot")
+
+
+def cmd_build(a):
+    snap = LocalSnapshot(a.local, a.run_date)
+    s3 = S3(dry_run=a.dry_run)
+    dest = resolve_dest(a, s3)
+    marker = build_one(snap, dest, s3, snapshot_only=a.snapshot_only,
+                       skip_verify=a.skip_verify)
+    print_next_steps(marker, a.run_date)
     return 0
 
 
 def cmd_all(a):
     cmd_pull(a)
     if not a.dry_run:
-        problems = verify(LocalSnapshot(a.local, a.run_date))
+        problems = verify(LocalSnapshot(a.local, a.run_date), pool=not a.snapshot_only)
         if problems:
             for p in problems[:20]:
                 print("  " + p)
             raise SystemExit(f"{len(problems)} problem(s); not uploading")
     a.skip_verify = True
     return cmd_build(a)
+
+
+# --- publish: run on the capture host itself ------------------------------
+
+def local_run_dates(root: pathlib.Path, since: Optional[int],
+                    today: Optional[datetime.date] = None) -> List[datetime.date]:
+    """Snapshot run dates under root, oldest first; only the last `since`
+    days of them when since is set."""
+    today = today or datetime.date.today()
+    out = []
+    if root.is_dir():
+        for p in root.iterdir():
+            if p.is_dir() and p.name.isdigit() and len(p.name) == 8:
+                try:
+                    d = datetime.datetime.strptime(p.name, "%Y%m%d").date()
+                except ValueError:
+                    continue
+                if since is None or (today - d).days <= since:
+                    out.append(d)
+    return sorted(out)
+
+
+def _lock(root: pathlib.Path):
+    """An exclusive lock on <root>/.publish.lock, or None if another publish
+    holds it. Cron may start the next one before a slow upload finishes."""
+    import fcntl
+    fh = open(root / ".publish.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+def now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def cmd_publish(a):
+    root = pathlib.Path(a.snap_root).expanduser()
+    if not root.is_dir():
+        raise SystemExit(f"--snap-root {root} is not a directory")
+    lock = None if a.dry_run else _lock(root)
+    if lock is None and not a.dry_run:
+        print(f"{now()} another publish holds {root}/.publish.lock; exiting")
+        return 0
+    s3 = S3(dry_run=a.dry_run)
+    dest = resolve_dest(a, s3)
+    dates = [a.run_date] if a.run_date else local_run_dates(root, a.since)
+    print(f"{now()} publish {len(dates)} snapshot(s) under {root} -> {dest}"
+          + (" (snapshot only)" if a.snapshot_only else ""))
+    failed = 0
+    for d in dates:
+        snap = LocalSnapshot(root, d)
+        label = stamp(d)
+        if not (snap.dir / "run.json").is_file():
+            print(f"  {label}: no run.json yet; skipped")
+            continue
+        status = snap.run.get("status")
+        if status != "complete" and not a.allow_partial:
+            print(f"  {label}: status {status!r}; skipped (--allow-partial to send it)")
+            continue
+        marker = done_marker(dest, d, a.snapshot_only)
+        if not a.force and s3.size(marker) is not None:
+            print(f"  {label}: already published ({marker})")
+            continue
+        print(f"{now()} {label}: publishing")
+        try:
+            build_one(snap, dest, s3, snapshot_only=a.snapshot_only)
+        except (Exception, SystemExit) as exc:             # noqa: BLE001
+            # One bad snapshot must not stop the rest; the next run retries it.
+            failed += 1
+            print(f"  {label}: FAILED: {exc}")
+            continue
+        print_next_steps(marker, d)
+    print(f"{now()} done, {failed} failure(s)")
+    return 1 if failed else 0
 
 
 def parse_args(argv=None):
@@ -411,18 +585,43 @@ def parse_args(argv=None):
         p.add_argument("--allow-partial", action="store_true")
 
     def dest(p):
-        p.add_argument("--dest", default="s3://nasa-maap-mur-sst/regression",
-                       help="S3 prefix for cases and the shared pool "
-                            "(default: %(default)s)")
+        p.add_argument("--dest",
+                       help="S3 prefix for cases and the shared pool (default: "
+                            "<team bucket>/regression, the team bucket found "
+                            "from the MAAP token)")
+        p.add_argument("--config", default=str(REPO / "config.maap.json"),
+                       help="pipeline config, read for maap.team_bucket "
+                            "(default: %(default)s; optional)")
+        p.add_argument("--snapshot-only", action="store_true",
+                       help="upload the snapshot alone: no L2P pool, no "
+                            "seeded roots, no case.json")
+
+    def build_opts(p):
         p.add_argument("--skip-verify", action="store_true")
 
     for name, fn, extra in (("pull", cmd_pull, [remote]), ("verify", cmd_verify, []),
-                            ("build", cmd_build, [dest]), ("all", cmd_all, [remote, dest])):
+                            ("build", cmd_build, [dest, build_opts]),
+                            ("all", cmd_all, [remote, dest, build_opts])):
         p = sub.add_parser(name)
         common(p)
         for e in extra:
             e(p)
         p.set_defaults(func=fn)
+
+    p = sub.add_parser("publish", help="on the capture host: send every "
+                       "complete snapshot not yet in S3")
+    p.add_argument("--snap-root", required=True,
+                   help="capture_prod_run.py's --snap-root, on this host")
+    p.add_argument("--run-date", type=datetime.date.fromisoformat,
+                   help="only this run (default: every one in the last --since days)")
+    p.add_argument("--since", type=int, default=7,
+                   help="days back to look for snapshots (default: %(default)s)")
+    p.add_argument("--force", action="store_true",
+                   help="send again even if S3 already has it")
+    p.add_argument("--allow-partial", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    dest(p)
+    p.set_defaults(func=cmd_publish)
     return ap.parse_args(argv)
 
 

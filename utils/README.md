@@ -54,7 +54,7 @@ Two ways to point it at your data:
   (`root/{grids,mat,seasonal,landice}/...`). This is what `config.json`'s
   `landice.static_resources_dir` / `mrva.static_resources_dir` points at —
   use it on the **engineering/container test host**, where static data
-  lives under one root (e.g. `/data3/jleach/mur/testing/static-resources`)
+  lives under one root (e.g. `/path/to/mur/testing/static-resources`)
   rather than scattered across separate NAS paths.
 - **Individual source-root env vars** — same variables as
   `bundle_prod_static.sh` (`GRIDS_DIR`, `ICE_DIR`, `SEASONAL_DIR`,
@@ -70,7 +70,7 @@ it with `find /data3 /data1 -maxdepth 4 \( -iname static-resources -o -iname mas
 
 ```bash
 # Engineering host: point at the single static-resources root
-python utils/measure_static_sizes.py --root /data3/jleach/mur/testing/static-resources --json static_sizes.json
+python utils/measure_static_sizes.py --root /path/to/mur/testing/static-resources --json static_sizes.json
 
 # Production/ops host: no root, defaults to the scattered production paths
 python utils/measure_static_sizes.py --json static_sizes.json
@@ -111,19 +111,19 @@ Run this on the container test server where the pipeline output directories exis
 ```bash
 # List files (resolve config paths relative to base-dir)
 python collect_container_inputs.py -c config.json --date 2026-03-29 \
-    --base-dir /data3/jleach --list-only
+    --base-dir /path/to/data --list-only
 
 # Create a zip
 python collect_container_inputs.py -c config.json --doy 88 --year 2026 \
-    --base-dir /data3/jleach
+    --base-dir /path/to/data
 
 # Specify output path
 python collect_container_inputs.py -c config.json --date 2026-03-29 \
-    --base-dir /data3/jleach -o /tmp/container_088.zip
+    --base-dir /path/to/data -o /tmp/container_088.zip
 
 # REA bundle keyed off a run date
 python collect_container_inputs.py -c config.json --rea --run-date 2026-06-01 \
-    --base-dir /data3/jleach
+    --base-dir /path/to/data
 ```
 
 ### REA vs NRT mode
@@ -195,7 +195,7 @@ python utils/scan_prod_l2plists.py --start-doy 100 --end-doy 160 --year 2026 \
 
 # On the container host
 python utils/scan_container_l2plists.py -c containerized-mur/config.container.json \
-    --base-dir /home/jleach --start-doy 100 --end-doy 160 --year 2026 \
+    --base-dir /path/to/data --start-doy 100 --end-doy 160 --year 2026 \
     -o container_l2plist_scan_2026.json
 ```
 
@@ -413,26 +413,83 @@ python3.12 capture_prod_run.py once --run-date 2026-10-24 --snap-root /path/to/m
 - **Safety:** it never writes under an ops path, and on any error it logs and
   exits 0.
 
-### 2. `stage_prod_snapshot.py` (laptop: needs ssh to prod and MAAP credentials)
+### 2. `stage_prod_snapshot.py`: snapshot to the team bucket
+
+**On the capture host (recommended).** If the host that holds the snapshots
+also has a MAAP token, for example the host that runs `cron_mur_maap.sh` with
+`~/.maap-token`, it can upload directly. No laptop is needed in between.
+
+```bash
+# crontab: hourly through the afternoon; anything already sent is skipped
+30 13-18 * * *  MUR_SNAP_ROOT=/path/to/mur_snapshots ~/mur/utils/cron_publish_snapshots.sh
+
+# by hand
+python utils/stage_prod_snapshot.py publish --snap-root /path/to/mur_snapshots
+python utils/stage_prod_snapshot.py publish --snap-root /path/to/mur_snapshots --dry-run
+```
+
+`publish` handles every snapshot from the last `--since` days (7 by default)
+whose `run.json` says `complete` and that is not in S3 yet. It checks every
+md5, then uploads. A lock file in the snapshot root makes an overlapping run
+exit. A snapshot that fails is reported and retried on the next run, and the
+rest still go.
+
+**From a third machine.** This one needs ssh to the capture host and MAAP
+credentials:
 
 ```bash
 python utils/stage_prod_snapshot.py all --run-date 2026-10-24 \
     --host <user>@<capture host> --snap-root /path/to/mur_snapshots   # or set MUR_PROD_HOST
 ```
 
-This runs rsync, then checks every md5. It then uploads to
-`s3://nasa-maap-mur-sst/regression/<YYYYMMDD>/snapshot/` and to
-`regression/l2p_pool/<SENSOR>/<md5>/<name>`, which is shared across cases.
-Next it seeds the `isolated/` and `chained/` data roots by server-side copy.
-Finally it writes `case.json`.
+**Where it goes.** Both forms upload to `<team bucket>/regression/`. The team
+bucket is looked up among the S3 paths the MAAP token is authorized for, the
+same way `run_mur_maap.py` finds it (`maap.team_bucket` in `--config`).
+Neither the scripts nor the crontab name a bucket. `--dest s3://...`
+overrides the lookup.
+
+- `regression/<YYYYMMDD>/snapshot/`: the snapshot. `run.json` is written last,
+  so its presence means the upload is complete.
+- `regression/l2p_pool/<SENSOR>/<md5>/<name>`: L2P granules, shared across
+  cases.
+- `regression/<YYYYMMDD>/{isolated,chained}/`: the data roots, seeded by
+  server-side copy.
+- `regression/<YYYYMMDD>/case.json`: the frozen case.
+
+`--snapshot-only` sends the snapshot and nothing else. That leaves out the
+L2P granules, which are most of the volume, and the case, so a replay is not
+possible. It is enough for a spot check:
+
+### Spot checks in a MAAP workspace (`compare_maap_prod_inputs.py --prod-snapshot`)
+
+```bash
+python utils/compare_maap_prod_inputs.py --date 2026-10-20 --prod-snapshot
+python utils/compare_maap_prod_inputs.py --date 2026-10-20 --prod-snapshot --mode nrt
+```
+
+This is the same comparison as `--host`, but prod's side is read from the
+uploaded snapshot, so it needs no ssh. Each snapshot's `files.json` records
+the original prod path of every file it captured. A day appears in several
+runs' snapshots: NRT in the runs of T-1 to T-3, and REA in the run of T-4.
+With `--mode auto` the latest run is used, which is what prod's disk held
+afterwards. `--prod-run-date` picks a specific run.
+
+With a snapshot it also compares the L4 itself. It downloads MAAP's promoted
+granule for the same day and mode, from the data root or the team bucket,
+along with prod's own granule from the snapshot, and reports per field the
+mean, RMS, p99 and maximum of MAAP minus prod. These are the same statistics,
+with the same "expected" labels for known prod quirks, as
+`regress_mur_maap.py compare`. The 1 km pair is about 1.5 GB, so the
+downloads are kept under `<out>/cache/` for re-runs. `--stride` (default 4)
+thins the 1 km grid, and `--no-l4-fields` skips the L4 comparison.
 
 ### 3. `regress_mur_maap.py` (MAAP workspace)
 
 ```bash
 python utils/regress_mur_maap.py run --config config.maap.json \
-    --case s3://nasa-maap-mur-sst/regression/20261024/case.json --variant both
+    --case s3://<team bucket>/regression/20261024/case.json --variant both
 python utils/regress_mur_maap.py compare \
-    --case s3://nasa-maap-mur-sst/regression/20261024/case.json
+    --case s3://<team bucket>/regression/20261024/case.json
 ```
 
 `run` starts `run_mur_maap.py --date <run date> -p=-4:-1 --frozen-case ...`

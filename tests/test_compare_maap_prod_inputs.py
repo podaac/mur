@@ -15,7 +15,7 @@ import compare_maap_prod_inputs as cmp  # noqa: E402
 
 def test_dps_key_with_workspace_prefix():
     f = cmp.parse_dps_key(
-        "jleach/dps_output/mur-mrva_1756/2.0.12/2026/10/08/18/10/20/964098/"
+        "someuser/dps_output/mur-mrva_1756/2.0.12/2026/10/08/18/10/20/964098/"
         "csp/2026/2026100709_MRVA4_Global_inputs.txt")
     assert f.algo == "mur-mrva_1756"
     assert f.job.endswith("/2026/10/08/18/10/20/964098")
@@ -35,7 +35,7 @@ def test_dps_key_with_a_tag_level_and_at_bucket_root():
 
 
 def test_non_dps_key_is_ignored():
-    assert cmp.parse_dps_key("jleach/mur/bic/AMSR2R/2026/293.bic.gz") is None
+    assert cmp.parse_dps_key("someuser/mur/bic/AMSR2R/2026/293.bic.gz") is None
 
 
 def test_run_times_order_numerically_not_lexically():
@@ -182,3 +182,145 @@ def test_html_report_shows_l4_copies_and_flags_a_missing_team_copy():
     page = cmp.render_html(report)
     assert "L4 granules" in page and "s3://team" in page and "share_l4.py" in page
     assert "L4 granules" not in cmp.render_html(_sample_report())
+
+
+# --- prod's side from an uploaded snapshot ----------------------------------
+
+import datetime  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _runs():
+    d = datetime.date
+    return {
+        d(2026, 10, 21): {"days": {"2026_293": {"mode": "nrt"}}},
+        d(2026, 10, 23): {"days": {"2026_293": {"mode": "nrt"}}},
+        d(2026, 10, 24): {"days": {"2026_293": {"mode": "rea"}}},
+        d(2026, 10, 25): {"days": {"2026_294": {"mode": "rea"}}},
+    }
+
+
+def test_snapshot_run_follows_the_mode():
+    d = datetime.date
+    assert cmp.choose_snapshot_run(_runs(), "2026_293", "auto") == d(2026, 10, 24)
+    assert cmp.choose_snapshot_run(_runs(), "2026_293", "rea") == d(2026, 10, 24)
+    assert cmp.choose_snapshot_run(_runs(), "2026_293", "nrt") == d(2026, 10, 23)
+    assert cmp.choose_snapshot_run(_runs(), "2026_300", "auto") is None
+
+
+def test_snapshot_index_prefers_the_days_own_copy():
+    files = {"files": [
+        {"src": "/p/bic/A.bic", "rel": "days/2026_292/bic/A.bic", "size": 1},
+        {"src": "/p/bic/A.bic", "rel": "days/2026_293/bic/A.bic", "size": 2},
+        {"src": "/p/bic/A.bic", "rel": "days/2026_294/bic/A.bic", "size": 3},
+        {"src": "/p/csp/x_inputs.txt", "rel": "outputs/2026_293/csp/x_inputs.txt",
+         "size": 9},
+    ]}
+    idx = cmp.snapshot_index(files, "2026_293", "s3://b/regression/20261024/snapshot")
+    assert idx["/p/bic/A.bic"] == (
+        "s3://b/regression/20261024/snapshot/days/2026_293/bic/A.bic", 2)
+    assert idx["/p/csp/x_inputs.txt"][1] == 9
+
+
+class _SnapMaap:
+    def __init__(self, objects):
+        self.objects = objects
+
+    def text(self, key):
+        return self.objects.get(key)
+
+
+def test_fetch_snapshot_reads_prod_paths_from_the_snapshot():
+    import json
+    root = "s3://b/regression"
+    snap = f"{root}/20261024/snapshot"
+    objects = {
+        f"{snap}/run.json": json.dumps({"days": {"2026_293": {"mode": "rea"}}}),
+        f"{snap}/files.json": json.dumps({"files": [
+            {"src": "/p/in.txt", "rel": "outputs/2026_293/csp/in.txt", "size": 5},
+            {"src": "/p/a.bii", "rel": "days/2026_293/iquam/a.bii", "size": 77}]}),
+        f"{snap}/outputs/2026_293/csp/in.txt": "MODISA 2026 293 10 points\n",
+    }
+    text, size, info = cmp.fetch_snapshot(
+        _SnapMaap(objects), root, datetime.date(2026, 10, 20), "auto", None,
+        ["/p/in.txt", "/p/missing.txt"], ["/p/a.bii"])
+    assert info["href"] == snap and info["mode"] == "rea"
+    assert text == {"/p/in.txt": "MODISA 2026 293 10 points\n", "/p/missing.txt": None}
+    assert size == {"/p/a.bii": 77}
+
+
+def test_fetch_snapshot_says_what_it_found_when_nothing_matches():
+    with pytest.raises(SystemExit, match="no prod snapshot"):
+        cmp.fetch_snapshot(_SnapMaap({}), "s3://b/regression",
+                           datetime.date(2026, 10, 20), "auto", None, [], [])
+
+
+def test_snapshot_l4_finds_prods_netcdf_per_resolution():
+    href = "s3://b/regression/20261024/snapshot"
+    files = {"files": [
+        {"rel": "outputs/2026_293/l4/1km/v4/2026/293/a-MUR-GLOB-v02.0-fv04.1.nc"},
+        {"rel": "outputs/2026_293/l4/1km/v4/2026/293/a.nc.md5"},
+        {"rel": "outputs/2026_293/l4/25km/v4/2026/293/b-MUR25.nc"},
+        {"rel": "outputs/2026_294/l4/1km/v4/2026/294/c.nc"},
+    ]}
+    assert cmp.snapshot_l4(files, "2026_293", href) == {
+        "1km": f"{href}/outputs/2026_293/l4/1km/v4/2026/293/a-MUR-GLOB-v02.0-fv04.1.nc",
+        "25km": f"{href}/outputs/2026_293/l4/25km/v4/2026/293/b-MUR25.nc"}
+
+
+def test_l4_fields_say_why_when_maap_has_no_granule(tmp_path):
+    class M:
+        data_root, team_root = "s3://d", None
+
+        def size(self, uri):
+            return None
+
+        def download(self, uri, dest):
+            return None
+    info = {"mode": "rea", "run_date": datetime.date(2026, 10, 24),
+            "l4": {"1km": "s3://b/x.nc"}}
+    out = cmp.compare_l4_fields(M(), info, datetime.date(2026, 10, 20), tmp_path, 4)
+    assert [r["result"]["ok"] for r in out["resolutions"]] == [None, None]
+    assert "missing" in out["resolutions"][0]["result"]["why"]
+    html = cmp.render_html({"date": "2026-10-20", "year": 2026, "doy": 293,
+                            "l4_fields": out, "differences": {"l4_fields": 0}})
+    assert "L4 fields, MAAP minus prod (REA)" in html
+
+
+def _l4(path, offset):
+    import netCDF4
+    import numpy as np
+    with netCDF4.Dataset(path, "w") as ds:
+        ds.createDimension("time", 1)
+        ds.createDimension("lat", 4)
+        ds.createDimension("lon", 8)
+        v = ds.createVariable("analysed_sst", "f4", ("time", "lat", "lon"))
+        v.units = "kelvin"
+        v[:] = 290.0 + np.arange(32, dtype="f4").reshape(1, 4, 8) * 0 + offset
+
+
+def test_l4_fields_diff_real_granules(tmp_path):
+    pytest.importorskip("netCDF4")
+    prod, maap_nc = tmp_path / "p.nc", tmp_path / "m.nc"
+    _l4(prod, 0.0)
+    _l4(maap_nc, 0.25)
+
+    class M:
+        data_root, team_root = "s3://d", None
+
+        def size(self, uri):
+            return 1
+
+        def download(self, uri, dest):
+            return prod if uri.startswith("s3://b/") else maap_nc
+    info = {"mode": "nrt", "run_date": datetime.date(2026, 10, 21),
+            "l4": {"1km": "s3://b/p.nc", "25km": "s3://b/p.nc"}}
+    out = cmp.compare_l4_fields(M(), info, datetime.date(2026, 10, 20), tmp_path, 1)
+    one = out["resolutions"][0]
+    assert one["maap"].startswith("s3://d/") and "nrt" in one["maap"]
+    sst = one["result"]["fields"]["analysed_sst"]
+    assert one["result"]["ok"] is False and abs(sst["mean"] - 0.25) < 1e-6
+    html = cmp.render_html({"date": "2026-10-20", "year": 2026, "doy": 293,
+                            "l4_fields": out, "differences": {"l4_fields": 2}})
+    assert "analysed_sst" in html and "+0.2500" in html

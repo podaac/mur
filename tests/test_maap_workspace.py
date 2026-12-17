@@ -5,11 +5,11 @@ from mur_maap.workspace import WorkspaceBucket, WorkspacePath
 # on 2026-10-29, credentials omitted.
 AUTHORIZED = [
     {"access": "read_write", "bucket": "maap-ops-workspace",
-     "prefix": "jleach_jpl", "type": "workspace",
-     "uri": "s3://maap-ops-workspace/jleach_jpl"},
+     "prefix": "someuser_jpl", "type": "workspace",
+     "uri": "s3://maap-ops-workspace/someuser_jpl"},
     {"access": "read_write", "bucket": "maap-ops-workspace",
-     "prefix": "shared/jleach_jpl", "type": "shared",
-     "uri": "s3://maap-ops-workspace/shared/jleach_jpl"},
+     "prefix": "shared/someuser_jpl", "type": "shared",
+     "uri": "s3://maap-ops-workspace/shared/someuser_jpl"},
     {"access": "read_write", "bucket": "mur-sst", "prefix": "",
      "type": "org", "uri": "s3://mur-sst"},
 ]
@@ -32,12 +32,12 @@ class FakeMaap:
 
 def test_path_is_the_personal_workspace():
     bucket = WorkspaceBucket(FakeMaap(AUTHORIZED))
-    assert bucket.path() == WorkspacePath("maap-ops-workspace", "jleach_jpl")
+    assert bucket.path() == WorkspacePath("maap-ops-workspace", "someuser_jpl")
 
 
 def test_path_is_found_by_type_even_when_not_first():
     bucket = WorkspaceBucket(FakeMaap(list(reversed(AUTHORIZED))))
-    assert bucket.path().prefix == "jleach_jpl"
+    assert bucket.path().prefix == "someuser_jpl"
 
 
 def test_org_path_is_the_team_bucket():
@@ -70,3 +70,13 @@ def test_team_root_for_follows_the_team_bucket_setting():
     assert team_root_for({"maap": {"team_bucket": "s3://x/y/"}}, bucket) == "s3://x/y"
     assert team_root_for({"maap": {"team_bucket": False}}, bucket) is None
     assert team_root_for({"maap": {"team_bucket": "nothing"}}, bucket) is None
+
+
+def test_regression_root_is_under_the_team_bucket_found_from_the_token():
+    from mur_maap.workspace import regression_root_for
+    bucket = WorkspaceBucket(FakeMaap(AUTHORIZED))
+    assert regression_root_for({}, bucket) == "s3://mur-sst/regression"
+    assert regression_root_for({"maap": {"team_bucket": "s3://x/y/"}}, bucket) \
+        == "s3://x/y/regression"
+    assert regression_root_for({"maap": {"team_bucket": False}}, bucket) is None
+    assert regression_root_for({}, WorkspaceBucket(FakeMaap(AUTHORIZED[:2]))) is None

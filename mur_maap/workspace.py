@@ -169,3 +169,16 @@ def team_root_for(config: Dict, bucket: "WorkspaceBucket") -> Optional[str]:
             return None
         root = org.uri if org else None
     return root.rstrip("/") if root else None
+
+
+# Where stage_prod_snapshot.py puts prod snapshots and regression cases, under
+# the team bucket, so every teammate's workspace can read them.
+REGRESSION_PREFIX = "regression"
+
+
+def regression_root_for(config: Dict, bucket: "WorkspaceBucket") -> Optional[str]:
+    """<team bucket>/regression, found the way team_root_for finds the team
+    bucket -- from the account's own authorized paths, so no bucket name has to
+    be written into a script or a crontab. None when there is no team bucket."""
+    team = team_root_for(config, bucket)
+    return f"{team}/{REGRESSION_PREFIX}" if team else None

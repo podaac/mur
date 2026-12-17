@@ -6,9 +6,9 @@ registered MAAP containers through run_mur_maap.py --frozen-case (see
 mur_maap/frozen.py for what each variant does):
 
   python utils/regress_mur_maap.py run --config config.maap.json \\
-      --case s3://nasa-maap-mur-sst/regression/20261024/case.json --variant both
+      --case s3://<team bucket>/regression/20261024/case.json --variant both
   python utils/regress_mur_maap.py compare --config config.maap.json \\
-      --case s3://nasa-maap-mur-sst/regression/20261024/case.json --out regress_20261024
+      --case s3://<team bucket>/regression/20261024/case.json --out regress_20261024
 
 `run` starts one run_mur_maap.py per variant. Each covers prod's REA day plus
 its three NRT days, oldest first, the order prod ran them in. The variants

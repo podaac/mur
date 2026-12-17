@@ -18,7 +18,7 @@ import stage_prod_snapshot as stage  # noqa: E402
 from mur_maap import frozen as fz  # noqa: E402
 from tests.test_capture_prod_run import RUN, build_day_window, put  # noqa: E402
 
-DEST = "s3://nasa-maap-mur-sst/regression"
+DEST = "s3://team-bucket/regression"
 
 
 def make_snapshot(tmp_path):
@@ -85,7 +85,12 @@ def test_build_dry_run_needs_no_credentials(tmp_path, capsys):
                      "--dry-run"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "case ready: s3://nasa-maap-mur-sst/regression/20261024/case.json" in out
+    # No credentials, so the team bucket cannot be looked up: a placeholder.
+    assert f"case ready: {stage.DRY_RUN_DEST}/20261024/case.json" in out
+    rc = stage.main(["build", "--run-date", RUN.isoformat(), "--local", str(snap.root),
+                     "--dry-run", "--dest", DEST + "/"])
+    assert rc == 0
+    assert f"case ready: {DEST}/20261024/case.json" in capsys.readouterr().out
 
 
 def test_pull_says_when_the_capture_host_has_no_snapshot(monkeypatch, tmp_path):
@@ -104,3 +109,99 @@ def test_pull_says_when_the_capture_host_has_no_snapshot(monkeypatch, tmp_path):
         stage.cmd_pull(a)
     assert calls[0][:4] == ["ssh", "-p", "22", "me@capture-host"]
     assert all(c[0] != "rsync" for c in calls)
+
+
+# --- publish: from the capture host ------------------------------------------
+
+class FakeS3:
+    """Records uploads in order; stands in for stage.S3 with real writes."""
+
+    def __init__(self, present=()):
+        self.dry_run = False
+        self.workspace = None
+        self.objects = {u: 1 for u in present}
+        self.sent = []
+
+    def size(self, uri):
+        return self.objects.get(uri)
+
+    def put_file(self, path, uri):
+        self.sent.append(uri)
+        self.objects[uri] = pathlib.Path(path).stat().st_size
+        return True
+
+    def put_json(self, obj, uri):
+        self.sent.append(uri)
+        self.objects[uri] = 1
+
+    def copy(self, src, dest):
+        self.objects[dest] = 1
+
+
+def _publish(monkeypatch, root, fake, *extra):
+    monkeypatch.setattr(stage, "S3", lambda dry_run=False: fake)
+    return stage.main(["publish", "--snap-root", str(root), "--dest", DEST,
+                       "--since", "100000", *extra])
+
+
+def test_publish_sends_a_complete_snapshot_with_run_json_last(tmp_path, monkeypatch):
+    snap = make_snapshot(tmp_path)
+    fake = FakeS3()
+    assert _publish(monkeypatch, snap.root, fake, "--snapshot-only") == 0
+    snapshot = [u for u in fake.sent if "/snapshot/" in u]
+    assert snapshot[-1] == f"{DEST}/20261024/snapshot/run.json"
+    assert not any("/l2p_pool/" in u for u in fake.sent)
+    assert f"{DEST}/20261024/case.json" not in fake.objects
+
+
+def test_publish_full_writes_the_case_and_pool(tmp_path, monkeypatch):
+    snap = make_snapshot(tmp_path)
+    fake = FakeS3()
+    assert _publish(monkeypatch, snap.root, fake) == 0
+    assert fake.sent[-1] == f"{DEST}/20261024/case.json"
+    assert any("/l2p_pool/MODISA/" in u for u in fake.sent)
+
+
+def test_publish_skips_what_is_already_there_or_unfinished(tmp_path, monkeypatch, capsys):
+    snap = make_snapshot(tmp_path)
+    fake = FakeS3(present=[f"{DEST}/20261024/case.json"])
+    assert _publish(monkeypatch, snap.root, fake) == 0
+    assert fake.sent == []
+    assert "already published" in capsys.readouterr().out
+
+    run = snap.run
+    run["status"] = "capturing"
+    (snap.dir / "run.json").write_text(json.dumps(run))
+    fake = FakeS3()
+    assert _publish(monkeypatch, snap.root, fake) == 0
+    assert fake.sent == []
+    assert "status 'capturing'; skipped" in capsys.readouterr().out
+
+
+def test_publish_reports_a_corrupt_snapshot_and_sends_nothing(tmp_path, monkeypatch):
+    snap = make_snapshot(tmp_path)
+    rel = snap.files()[0]["rel"]
+    (snap.dir / rel).write_bytes(b"changed after capture")
+    fake = FakeS3()
+    assert _publish(monkeypatch, snap.root, fake) == 1
+    assert fake.sent == []
+
+
+def test_publish_without_a_team_bucket_says_to_pass_dest(tmp_path, monkeypatch):
+    snap = make_snapshot(tmp_path)
+    fake = FakeS3()
+    fake.workspace = object()
+    monkeypatch.setattr(stage, "S3", lambda dry_run=False: fake)
+    import mur_maap.workspace as ws
+    monkeypatch.setattr(ws, "regression_root_for", lambda config, bucket: None)
+    with pytest.raises(SystemExit, match="--dest"):
+        stage.main(["publish", "--snap-root", str(snap.root),
+                    "--config", str(tmp_path / "none.json")])
+
+
+def test_local_run_dates_honours_since(tmp_path):
+    for name in ("20261201", "20261210", "notadate", "20261399"):
+        (tmp_path / name).mkdir()
+    today = datetime.date(2026, 12, 12)
+    assert stage.local_run_dates(tmp_path, 5, today) == [datetime.date(2026, 12, 10)]
+    assert len(stage.local_run_dates(tmp_path, None, today)) == 2

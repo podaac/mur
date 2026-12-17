@@ -4,6 +4,7 @@
     python utils/compare_maap_prod_inputs.py --date 2026-10-20 --host <user>@<prod host>
     MUR_PROD_HOST=<user>@<prod host> python utils/compare_maap_prod_inputs.py --year 2026 --doy 293
     python utils/compare_maap_prod_inputs.py --date 2026-10-20 --skip-remote
+    python utils/compare_maap_prod_inputs.py --date 2026-10-20 --prod-snapshot
 
 WHY THIS EXISTS
     MAAP L4 granules do not quite match production, and the first thing to
@@ -33,6 +34,12 @@ WHAT IS COMPARED, PER STAGE
                   with sizes. A missing or different-sized team copy means a
                   teammate diffing against "MAAP" is looking at another file;
                   utils/share_l4.py --copy repairs it.
+    L4 fields     (--prod-snapshot only) MAAP's promoted L4 against prod's
+                  own L4 from the snapshot, same day and mode, per field:
+                  mean, rms, p99 and max of the difference, as
+                  regress_mur_maap.py compare reports them (known prod quirks
+                  are labelled "expected"). Downloads both granules, so a
+                  1 km comparison moves ~1.5 GB; --no-l4-fields skips it.
 
     Raw files from both sides are saved under --out for inspection, together
     with the chosen MRVA job's stdout/stderr and the canonical MAAP manifests.
@@ -52,6 +59,17 @@ WHICH MAAP RUN
               only their final version). When the version MRVA actually read
               -- the last one written before the MRVA job started -- differs,
               that is reported too.
+
+PROD FROM A SNAPSHOT (no ssh; works inside a MAAP workspace)
+    --prod-snapshot reads prod's side from the snapshots that
+    stage_prod_snapshot.py publish uploads from the capture host:
+    <team bucket>/regression/<run date>/snapshot/. files.json there records
+    each captured file's original prod path, so the comparison is the same
+    one ssh would give. A day is in several runs' snapshots (NRT at T-1..T-3,
+    REA at T-4); --mode auto takes the latest run, which is what prod's disk
+    held afterwards, nrt/rea the latest of that kind, and --prod-run-date
+    names one. Given a value, --prod-snapshot is the s3:// root to read
+    instead of <team bucket>/regression.
 
 REMOTE ACCESS
     One `ssh <host> bash -s` reads every file, so a password-authenticated
@@ -195,6 +213,93 @@ def fetch_remote(host: str, ssh_opts: List[str], script: str) -> str:
     return done.stdout
 
 
+# --- prod from an uploaded snapshot -----------------------------------------
+
+# A prod run analyses T-9..T-1; capture_prod_run.py keeps T-4..T-1 by default.
+SNAPSHOT_LAG = range(1, 10)
+
+
+def choose_snapshot_run(runs: Dict[datetime.date, Dict], tag: str,
+                        mode: str) -> Optional[datetime.date]:
+    """The run whose snapshot stands for prod's files for one day.
+
+    runs maps run date -> run.json. auto: the latest run that analysed the
+    day, i.e. what prod's disk held once it was done (its REA overwrites its
+    NRT inputs.txt). nrt / rea: the latest run that analysed it that way.
+    """
+    have = [(d, (run.get("days") or {}).get(tag, {}).get("mode"))
+            for d, run in sorted(runs.items())]
+    have = [(d, m) for d, m in have if m and (mode == "auto" or m == mode)]
+    return have[-1][0] if have else None
+
+
+def snapshot_index(files_json: Dict, tag: str, snapshot_href: str
+                   ) -> Dict[str, Tuple[str, Optional[int]]]:
+    """prod path -> (href of the captured copy, size) for one run snapshot.
+
+    A BIC appears under every day whose window reaches it; this day's own
+    copy is preferred, as the one its MRVA actually read.
+    """
+    index: Dict[str, Tuple[str, Optional[int]]] = {}
+    own = (f"days/{tag}/", f"outputs/{tag}/")
+    for f in files_json.get("files", []):
+        src, rel = f.get("src"), f.get("rel", "")
+        if not src or (src in index and not rel.startswith(own)):
+            continue
+        index[src] = (f"{snapshot_href}/{rel}", f.get("size"))
+    return index
+
+
+def snapshot_l4(files_json: Dict, tag: str, snapshot_href: str) -> Dict[str, str]:
+    """resolution -> href of prod's own L4 netCDF for the day, from a snapshot
+    (outputs/<tag>/l4/<1km|25km>/<version>/<year>/<ddd[nrt]>/<name>.nc)."""
+    found: Dict[str, List[str]] = {}
+    prefix = f"outputs/{tag}/l4/"
+    for f in files_json.get("files", []):
+        rel = f.get("rel", "")
+        if rel.startswith(prefix) and rel.endswith(".nc"):
+            res = rel[len(prefix):].split("/", 1)[0]
+            found.setdefault(res, []).append(rel)
+    return {res: f"{snapshot_href}/{sorted(rels)[-1]}" for res, rels in found.items()}
+
+
+def fetch_snapshot(maap, root: str, day: datetime.date, mode: str,
+                   run_date: Optional[datetime.date],
+                   cat_paths: List[str], size_paths: List[str]):
+    """(r_text, r_size, info) -- the first two as fetch_remote would give;
+    info says which snapshot was read: href, run_date, mode, and prod's L4."""
+    tag = f"{day.year}_{yd(day)[1]:03d}"
+    dates = [run_date] if run_date else [day + datetime.timedelta(days=k)
+                                         for k in SNAPSHOT_LAG]
+    runs = {}
+    for d in dates:
+        text = maap.text(f"{root}/{d:%Y%m%d}/snapshot/run.json")
+        if text:
+            runs[d] = json.loads(text)
+    chosen = choose_snapshot_run(runs, tag, mode)
+    if chosen is None:
+        raise SystemExit(
+            f"no prod snapshot under {root}/ analysed {day} "
+            f"({'mode ' + mode if mode != 'auto' else 'any mode'}); looked at run "
+            f"dates {dates[0]:%Y%m%d}..{dates[-1]:%Y%m%d}, found "
+            f"{', '.join(f'{d:%Y%m%d}' for d in sorted(runs)) or 'none'}. "
+            f"Is stage_prod_snapshot.py publish running on the capture host?")
+    href = f"{root}/{chosen:%Y%m%d}/snapshot"
+    print(f"Reading production files from the snapshot {href} "
+          f"({runs[chosen]['days'][tag]['mode'].upper()} run of {chosen})")
+    files_json = json.loads(maap.text(f"{href}/files.json") or "{}")
+    index = snapshot_index(files_json, tag, href)
+    r_text: Dict[str, Optional[str]] = {}
+    r_size: Dict[str, Optional[int]] = {}
+    for path in cat_paths:
+        r_text[path] = maap.text(index[path][0]) if path in index else None
+    for path in size_paths:
+        r_size[path] = index[path][1] if path in index else None
+    info = {"href": href, "run_date": chosen, "mode": runs[chosen]["days"][tag]["mode"],
+            "l4": snapshot_l4(files_json, tag, href)}
+    return r_text, r_size, info
+
+
 # --- MAAP -----------------------------------------------------------------
 
 class Maap:
@@ -219,6 +324,7 @@ class Maap:
         self.data_root = (data_root or self.ws.uri).rstrip("/")
         # Where run_mur_maap.py copies finished L4 granules for teammates.
         team = team_root_for(config or {}, client.workspace)
+        self.team = team
         self.team_root = team if team and team != self.data_root else None
         self._dps_root = None
 
@@ -279,6 +385,18 @@ class Maap:
             return self.s3.head_object(Bucket=bucket, Key=key)["ContentLength"]
         except Exception:                                  # noqa: BLE001
             return None
+
+    def download(self, uri: str, dest: pathlib.Path) -> Optional[pathlib.Path]:
+        """Copy an object to dest (kept, so a re-run reuses it); None if absent."""
+        if dest.is_file() and dest.stat().st_size == self.size(uri):
+            return dest
+        bucket, key = self._locate(uri)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.s3.download_file(bucket, key, str(dest))
+        except Exception:                                  # noqa: BLE001
+            return None
+        return dest
 
     def workspace_key(self, key: str) -> str:
         """The s3:// URI of a pipeline file under the data root."""
@@ -399,7 +517,7 @@ def render_html(report: Dict) -> str:
     ing = report.get("mrva_ingest", {})
     labels = {"mrva_ingest": "MRVA ingest", "l2p": "L2P → BIC",
               "landice": "Land/ice", "iquam": "iQUAM",
-              "l4_team_copy": "L4 team copy"}
+              "l4_team_copy": "L4 team copy", "l4_fields": "L4 fields"}
     kind = lambda rt: "&ndash;" if rt is None else ("NRT" if rt else "REA")
 
     cards = "".join(
@@ -532,6 +650,42 @@ size is a different file from the one in the data root: run
 '<tr><td colspan="5">no promoted granule in either root</td></tr>'}</tbody></table></div>
 </section>""" if l4 else ""
 
+    # L4 fields
+    lf = report.get("l4_fields")
+    lf_html = ""
+    if lf:
+        parts = []
+        for r in lf["resolutions"]:
+            res = r["result"]
+            head = (f'<h3>{_e(r["resolution"])} {_pill(res.get("ok"), "no unexplained difference", "differs", "not compared")}</h3>'
+                    f'<p class="what">prod <code>{_e(r["prod"] or "missing")}</code><br>'
+                    f'maap <code>{_e(r["maap"] or "missing")}</code></p>')
+            if res.get("ok") is None:
+                parts.append(head + f'<p>{_e(res.get("why"))}</p>')
+                continue
+            frows = []
+            for field, st in res["fields"].items():
+                if "error" in st:
+                    frows.append(f'<tr><td>{_e(field)}</td><td colspan="6">{_e(st["error"])}</td></tr>')
+                    continue
+                state = ("identical" if st["identical"] else
+                         ("expected: " + st["expected"] if st["expected"] else "differs"))
+                bad = not st["identical"] and not st["expected"]
+                frows.append(
+                    f'<tr class="{"diff" if bad else ""}"><td>{_e(field)}</td>'
+                    f'<td class="n">{st["mean"]:+.4f}</td><td class="n">{st["rms"]:.4f}</td>'
+                    f'<td class="n">{st["p99"]:.4f}</td><td class="n">{st["max"]:.3f}</td>'
+                    f'<td class="n">{100 * st["frac_big"]:.2f}%</td><td>{_e(state)}</td></tr>')
+            parts.append(head + '<div class="scroll"><table><thead><tr><th>Field</th>'
+                         '<th class="n">Mean</th><th class="n">RMS</th><th class="n">p99 |d|</th>'
+                         '<th class="n">Max |d|</th><th class="n">Big</th><th></th></tr></thead>'
+                         f'<tbody>{"".join(frows)}</tbody></table></div>')
+        lf_html = (f'<section><h2>L4 fields, MAAP minus prod ({_e(lf["mode"].upper())})</h2>'
+                   f'<p class="what">MAAP&rsquo;s promoted granule against prod&rsquo;s own, from '
+                   f'the snapshot of prod&rsquo;s {_e(lf["prod_run"])} run. 1 km read every '
+                   f'{lf["stride_1km"]}th cell. &ldquo;Big&rdquo; is the share of cells at or above '
+                   f'the field&rsquo;s threshold.</p>{"".join(parts)}</section>')
+
     title = f'Inputs {report["year"]}/{report["doy"]:03d}'
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -542,7 +696,7 @@ size is a different file from the one in the data root: run
 <p class="sub">Analysis day {report["year"]}/{report["doy"]:03d} &middot; prod host
 {_e(report.get("host") or "not read (--skip-remote)")} &middot; generated {_e(report.get("generated"))}</p>
 <div class="cards">{cards}</div>
-{ingest_html}{params_html}{l2p_html}{ice_html}{iquam_html}{l4_html}
+{ingest_html}{params_html}{l2p_html}{ice_html}{iquam_html}{l4_html}{lf_html}
 </main></body></html>
 """
 
@@ -565,6 +719,48 @@ def save(out: pathlib.Path, rel: str, text: Optional[str]) -> None:
     path.write_text(text)
 
 
+def compare_l4_fields(maap, snap_info: Dict, day: datetime.date,
+                      cache: pathlib.Path, stride: int) -> Dict:
+    """MAAP's promoted L4 against prod's, for the mode prod ran the day in.
+
+    MAAP's granule is looked for in the data root, then the team bucket. The
+    field statistics and the "expected" labels are regress_mur_maap.py's, so
+    a spot check and a replay report the same numbers the same way.
+    """
+    from mur_maap import paths as mpaths
+    from regress_mur_maap import compare_l4
+    mode = snap_info["mode"]
+    print(f"\n== L4 fields, MAAP minus prod ({mode.upper()}; prod run "
+          f"{snap_info['run_date']}) ==")
+    rows = []
+    for res in ("1km", "25km"):
+        p_href = snap_info["l4"].get(res)
+        m_href = next((h for h in (mpaths.l4_href(r, day, mode, res)
+                                   for r in (maap.data_root, maap.team_root) if r)
+                       if maap.size(h) is not None), None)
+        print(f"  {res}: prod {p_href or 'MISSING from the snapshot'}")
+        print(f"  {res}: maap {m_href or 'MISSING (no promoted ' + mode.upper() + ' granule)'}")
+        p = maap.download(p_href, cache / "prod" / res / p_href.rsplit("/", 1)[-1]) \
+            if p_href else None
+        m = maap.download(m_href, cache / "maap" / res / m_href.rsplit("/", 1)[-1]) \
+            if m_href else None
+        result = compare_l4(p, m, res, stride if res == "1km" else 1)
+        rows.append({"resolution": res, "prod": p_href, "maap": m_href, "result": result})
+        if result.get("ok") is None:
+            print(f"    not compared: {result.get('why')}")
+            continue
+        for field, st in result["fields"].items():
+            if "error" in st:
+                print(f"    {field:<17} {st['error']}")
+                continue
+            tag = ("identical" if st["identical"] else
+                   ("expected: " + st["expected"][:50] if st["expected"] else "DIFFERS"))
+            print(f"    {field:<17} rms {st['rms']:.4f}  p99 {st['p99']:.4f}  "
+                  f"max {st['max']:.3f}  big {100 * st['frac_big']:.2f}%  {tag}")
+    return {"mode": mode, "prod_run": str(snap_info["run_date"]),
+            "stride_1km": stride, "resolutions": rows}
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description=__doc__.split("\n")[0],
@@ -582,6 +778,13 @@ def parse_args(argv=None):
                          "reading a leading - as a flag)")
     ap.add_argument("--skip-remote", action="store_true",
                     help="MAAP side only (no ssh)")
+    ap.add_argument("--prod-snapshot", nargs="?", const="auto", metavar="S3_ROOT",
+                    help="read prod's side from snapshots uploaded by "
+                         "stage_prod_snapshot.py, not over ssh (default root: "
+                         "<team bucket>/regression)")
+    ap.add_argument("--prod-run-date", type=datetime.date.fromisoformat,
+                    help="with --prod-snapshot: the prod run to read "
+                         "(default: chosen by --mode)")
     ap.add_argument("--mode", choices=("auto", "nrt", "rea"), default="auto",
                     help="which MAAP mrva run to compare (default: match prod)")
     ap.add_argument("--sensors", help="comma list (default: prod's "
@@ -602,6 +805,11 @@ def parse_args(argv=None):
                     help="s3:// root of the pipeline's files (manifests, landice, "
                          "iquam, l4); default: the config's maap.workspace_root, "
                          "else the personal workspace")
+    ap.add_argument("--no-l4-fields", action="store_true",
+                    help="with --prod-snapshot: skip downloading and diffing the L4")
+    ap.add_argument("--stride", type=int, default=4,
+                    help="read every Nth 1 km cell for the L4 field diff "
+                         "(default: %(default)s; 0.25 deg is read whole)")
     ap.add_argument("--max-names", type=int, default=15,
                     help="granule names to print per difference (all go to JSON)")
     args = ap.parse_args(argv)
@@ -609,8 +817,9 @@ def parse_args(argv=None):
         if args.year is None or args.doy is None:
             ap.error("give --date, or --year and --doy")
         args.date = datetime.date(args.year, 1, 1) + datetime.timedelta(days=args.doy - 1)
-    if not args.skip_remote and not args.host:
-        ap.error("--host (or MUR_PROD_HOST) is required unless --skip-remote")
+    if not (args.skip_remote or args.prod_snapshot) and not args.host:
+        ap.error("--host (or MUR_PROD_HOST) is required unless --prod-snapshot "
+                 "or --skip-remote")
     return args
 
 
@@ -638,27 +847,46 @@ def main(argv=None) -> int:
     remote_bii = {d: f"{args.iquam_root}/{d.year}/Global_IQUAM0_{yd(d)[0]}_{yd(d)[1]:03d}.bii"
                   for d in iquam_days}
 
-    # Remote first: it may prompt for a password, and --mode auto needs it.
-    r_text: Dict[str, Optional[str]] = {}
-    r_size: Dict[str, Optional[int]] = {}
-    if not args.skip_remote:
-        dump = fetch_remote(args.host, args.ssh_opt, remote_script(
-            [remote_inputs, *remote_icefiles, *remote_l2plist.values()],
-            list(remote_bii.values())))
-        r_text, r_size = parse_remote_dump(dump)
-        for path, text in r_text.items():
-            save(out / "prod", path.lstrip("/"), text)
-
-    print(f"Listing MAAP DPS outputs for {day} ({year}/{doy:03d})")
     config = json.loads(args.config.read_text()) if args.config.exists() else {}
     data_root = args.data_root or (config.get("maap") or {}).get("workspace_root")
     if data_root and "<" in data_root:
         data_root = None
-    maap = Maap(data_root, config)
+
+    # Remote first: it may prompt for a password, and --mode auto needs it.
+    r_text: Dict[str, Optional[str]] = {}
+    r_size: Dict[str, Optional[int]] = {}
+    cat_paths = [remote_inputs, *remote_icefiles, *remote_l2plist.values()]
+    size_paths = list(remote_bii.values())
+    maap = None
+    prod_source = None
+    snap_info = None
+    if args.prod_snapshot:
+        maap = Maap(data_root, config)
+        root = args.prod_snapshot
+        if root == "auto":
+            from mur_maap.workspace import REGRESSION_PREFIX
+            if not maap.team:
+                raise SystemExit("--prod-snapshot: no team bucket found for this "
+                                 "account; give the s3:// root explicitly")
+            root = f"{maap.team}/{REGRESSION_PREFIX}"
+        r_text, r_size, snap_info = fetch_snapshot(
+            maap, root.rstrip("/"), day, args.mode, args.prod_run_date,
+            cat_paths, size_paths)
+        prod_source = snap_info["href"]
+    elif not args.skip_remote:
+        dump = fetch_remote(args.host, args.ssh_opt, remote_script(cat_paths, size_paths))
+        r_text, r_size = parse_remote_dump(dump)
+        prod_source = args.host
+    for path, text in r_text.items():
+        save(out / "prod", path.lstrip("/"), text)
+
+    print(f"Listing MAAP DPS outputs for {day} ({year}/{doy:03d})")
+    if maap is None:
+        maap = Maap(data_root, config)
     print(f"  data root:   {maap.data_root}")
     print(f"  team bucket: {maap.team_root or '(none: same as data root, or not found)'}")
     report: Dict = {"date": str(day), "year": year, "doy": doy,
-                    "host": None if args.skip_remote else args.host}
+                    "host": prod_source}
 
     # --- MRVA ingest ------------------------------------------------------
     prod_inputs = r_text.get(remote_inputs)
@@ -770,7 +998,7 @@ def main(argv=None) -> int:
                 save(out / "maap" / "l2p", latest.name, maap_text)
             row = {"sensor": s, "year": y, "doy": dd,
                    "prod_file": remote_l2plist[(s, d)],
-                   "prod_missing": prod_text is None and not args.skip_remote,
+                   "prod_missing": prod_text is None and prod_source is not None,
                    "maap_versions": [v.when for v in versions],
                    "maap_latest_job": latest.job if latest else None,
                    "maap_used_by_mrva_job": used.job if used else None}
@@ -855,6 +1083,12 @@ def main(argv=None) -> int:
     report["l4"] = {"data_root": maap.data_root, "team_root": maap.team_root,
                     "granules": l4}
 
+    # --- L4 fields (prod's L4 comes from the snapshot) ----------------------
+    l4_fields = None
+    if snap_info and not args.no_l4_fields:
+        l4_fields = compare_l4_fields(maap, snap_info, day, out / "cache", args.stride)
+        report["l4_fields"] = l4_fields
+
     # --- summary ----------------------------------------------------------
     diffs = {
         "mrva_ingest": sum(not r["match"] for r in ingest),
@@ -863,6 +1097,9 @@ def main(argv=None) -> int:
         "iquam": sum(not r["match"] for r in iquam),
         "l4_team_copy": sum(r["match"] is False for r in l4),
     }
+    if l4_fields is not None:
+        diffs["l4_fields"] = sum(r["result"].get("ok") is False
+                                 for r in l4_fields["resolutions"])
     report["differences"] = diffs
     report["generated"] = datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y-%m-%d %H:%M UTC")
