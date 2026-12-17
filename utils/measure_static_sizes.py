@@ -21,8 +21,8 @@ Two ways to point this at your data, depending on which machine you're on:
    what config.json's landice.static_resources_dir /
    mrva.static_resources_dir points at):
 
-       python utils/measure_static_sizes.py --root /data3/jleach/mur/testing/static-resources
-       STATIC_RESOURCES_ROOT=/data3/jleach/mur/testing/static-resources \\
+       python utils/measure_static_sizes.py --root /path/to/mur/testing/static-resources
+       STATIC_RESOURCES_ROOT=/path/to/mur/testing/static-resources \\
            python utils/measure_static_sizes.py
 
    This derives GRIDS_DIR=<root>/grids, ICE_DIR=<root>/mat,

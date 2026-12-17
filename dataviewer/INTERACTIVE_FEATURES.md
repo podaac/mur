@@ -125,7 +125,7 @@ For datasets with millions of points:
 ### Installing Interactive Features
 
 ```bash
-cd /Users/jleach/Documents/Development/MUR/mur
+cd .
 
 # Install with interactive plotting
 pip install -e ".[interactive]"

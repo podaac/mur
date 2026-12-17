@@ -28,7 +28,7 @@ and every team (org) bucket MAAP has authorized it for -- what
 maap.aws.workspace_bucket_credentials() returns in the ADE. A DPS node's EC2
 role has no access to team buckets (MAAP: "the science code is explicit in
 retrieving credentials and not relying on platform magic"), so reading
-s3://nasa-maap-mur-sst from a job needs these. Their exports go under
+s3://team-bucket from a job needs these. Their exports go under
 --var-prefix so they never collide with the DAAC set, plus
 
     export <prefix>BUCKETS="bucket-a bucket-b"

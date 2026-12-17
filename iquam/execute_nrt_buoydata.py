@@ -14,9 +14,9 @@ import mur_date
 # ----------------------------------------------------------------------------
 # Environment Variables
 # ----------------------------------------------------------------------------
-DATA_DIR = os.environ.get("NRTBUOY_DATA_DIR", "/home/earmstro/mur/mur_production_test_from_tebaldi/data/iquam")
+DATA_DIR = os.environ.get("NRTBUOY_DATA_DIR", "/path/to/mur/data/iquam")
 MATLAB_BIN = os.environ.get("MATLAB_BIN", "/opt/matlab/R2021b/bin/matlab")
-MAKEBIC_DIR = os.environ.get("MAKEBIC_DIR", "/home/earmstro/mur/mur_production_test_from_tebaldi/data/scratch/makebic")
+MAKEBIC_DIR = os.environ.get("MAKEBIC_DIR", "/path/to/mur/data/scratch/makebic")
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
 
 # Parameters
@@ -129,7 +129,7 @@ def create_matlab_file(year, day, rewrite):
     matlab_filename = os.path.join(MAKEBIC_DIR, f"makeiquam{year}_{day:03d}.m")
     with open(matlab_filename, "w") as f:
         f.write("% Auto-generated MATLAB script for daily iQuam buoy processing\n")
-        f.write("path('/home/earmstro/mur/mur_production_test_from_tebaldi/iquam',path);")
+        f.write("path('/path/to/mur/iquam',path);")
         f.write("year=%d; day=%d; rewrite=%d;"%(year,day,rewrite))
         f.write(f"makedailyiquam(year,day,rewrite);")
     logger.debug(f"MATLAB script created: {matlab_filename}")

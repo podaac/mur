@@ -8,9 +8,9 @@ identify which analysis days have prod/container granule agreement.
 
 Usage:
     python scan_container_l2plists.py -c config.json --start-doy 100 \\
-        --end-doy 160 --year 2026 --base-dir /home/jleach
+        --end-doy 160 --year 2026 --base-dir /path/to/data
     python scan_container_l2plists.py -c config.json --start-doy 100 \\
-        --end-doy 160 --year 2026 --base-dir /home/jleach \\
+        --end-doy 160 --year 2026 --base-dir /path/to/data \\
         -o /tmp/container_l2plists.json
 """
 

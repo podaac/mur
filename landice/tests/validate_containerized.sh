@@ -1,4 +1,6 @@
 #!/bin/bash
+# Mounts are relative to this script, so it runs from anywhere.
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 #Validate the containerized operation of iceland
 
@@ -20,8 +22,8 @@ for DOY in $(seq $START_DOY $END_DOY); do
         -e _JAVA_OPTIONS="-Xmx2048m -Xms512m -XX:+UseG1GC" \
         -e OSISAF_FTP_ARCHIVE="https://thredds.met.no/thredds/fileServer/osisaf/met.no/ice/amsr2_conc" \
         -e OSISAF_FTP_PROD="https://thredds.met.no/thredds/fileServer/osisaf/met.no/ice/amsr2_conc" \
-        -v /Users/jleach/Documents/Development/MUR/mur/landice/tests/in:/input:ro \
-        -v /Users/jleach/Documents/Development/MUR/mur/landice/tests/out:/output \
+        -v "$HERE"/in:/input:ro \
+        -v "$HERE"/out:/output \
         mur-landice:latest \
         $YEAR $DOY
 

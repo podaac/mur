@@ -154,11 +154,11 @@ def test_from_config_reads_the_pipeline_static_resources_dir(tmp_path):
     against, without retyping a path maintained elsewhere."""
     config = tmp_path / "config.json"
     config.write_text(json.dumps({
-        "landice": {"static_resources_dir": "/data1/jleach/testing/static-resources"},
-        "mrva": {"static_resources_dir": "/data1/jleach/testing/static-resources"},
+        "landice": {"static_resources_dir": "/path/to/testing/static-resources"},
+        "mrva": {"static_resources_dir": "/path/to/testing/static-resources"},
     }))
     assert upload.source_root_from_config(config) == \
-        pathlib.Path("/data1/jleach/testing/static-resources")
+        pathlib.Path("/path/to/testing/static-resources")
 
 
 def test_from_config_accepts_the_maap_key_spelling(tmp_path):

@@ -25,7 +25,7 @@ DAYS="${1:-9}"
 
 export PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin:$PATH"
 
-LOGDIR="${MUR_LOG_DIR:-/data1/jleach/testing/logs}"
+LOGDIR="${MUR_LOG_DIR:-$HOME/mur-logs}"
 mkdir -p "$LOGDIR"
 DATE=$(date +%Y%m%d)
 LOGFILE="${LOGDIR}/l2p_deepsync_${DATE}.log"

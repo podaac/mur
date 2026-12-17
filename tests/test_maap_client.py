@@ -11,7 +11,7 @@ from mur_maap.client import MaapPyClient, normalize_status
 from mur_maap.workspace import WorkspacePath
 
 BUCKET = "maap-ops-workspace"
-USER = "jleach_jpl"
+USER = "someuser_jpl"
 PREFIX = f"{USER}/dps_output/mur-landice_1756/2.0.0/2026/09/18/00/18/23/870639"
 
 LANDICE_KEYS = [f"{PREFIX}/{k}" for k in [

@@ -40,7 +40,7 @@ esac
 
 export PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin:$PATH"
 
-LOGDIR="${MUR_LOG_DIR:-/data1/jleach/testing/logs}"
+LOGDIR="${MUR_LOG_DIR:-$HOME/mur-logs}"
 mkdir -p "$LOGDIR"
 DATE=$(date +%Y%m%d)
 # Use the original arg for the log filename so AMSR2R_FINAL and AMSR2R_RT log

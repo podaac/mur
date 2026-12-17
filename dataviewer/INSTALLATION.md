@@ -7,7 +7,7 @@
 From the `mur/` directory:
 
 ```bash
-cd /Users/jleach/Documents/Development/MUR/mur
+cd .
 pip install -e .
 ```
 
@@ -70,7 +70,7 @@ pip install streamlit>=1.28.0
 For development, install with dev dependencies:
 
 ```bash
-cd /Users/jleach/Documents/Development/MUR/mur
+cd .
 pip install -e ".[dev]"
 ```
 
@@ -117,7 +117,7 @@ pip install streamlit
 
 **Solution**: Reinstall the package:
 ```bash
-cd /Users/jleach/Documents/Development/MUR/mur
+cd .
 pip install -e . --force-reinstall
 ```
 

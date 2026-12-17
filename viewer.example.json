@@ -15,7 +15,7 @@
   "run_source": "local",
   "_run_source": "Where the granule you are inspecting comes from: 'local' (a directory tree on the machine running Streamlit) or 'maap' (runs this pipeline published to MAAP's STAC).",
 
-  "base_dir": "/data3/jleach/testing/preprocessing/output",
+  "base_dir": "/path/to/testing/preprocessing/output",
   "_base_dir": "Root of the local file browser, when run_source is 'local'. Also settable with MUR_BASE_DIR, which is what run_web_viewer.py has always used.",
 
   "reference_source": "public",

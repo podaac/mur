@@ -9,7 +9,7 @@ import pytest
 from mur_maap import outputs
 
 
-PREFIX = ("jleach_jpl/dps_output/mur-landice_1756/2.0.0/"
+PREFIX = ("someuser_jpl/dps_output/mur-landice_1756/2.0.0/"
           "2026/09/18/00/18/23/870639")
 
 # Exactly what `ls -R` showed, as S3 would key it.

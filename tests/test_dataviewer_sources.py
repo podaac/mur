@@ -336,7 +336,7 @@ class _FakeResponse:
         return self._payload
 
 
-MRVA_COLLECTION = "jleach_jpl__mur-mrva_1756__2.0.19"
+MRVA_COLLECTION = "someuser_jpl__mur-mrva_1756__2.0.19"
 
 
 class _FakeRequests:
@@ -511,9 +511,9 @@ def test_the_viewer_searches_the_stac_the_pipeline_publishes_into():
 
 def test_blank_collection_discovers_every_mrva_collection(fake_requests):
     fake = fake_requests(_stac_response(), collections=[
-        "jleach_jpl__mur-mrva_1756__2.0.18",
-        "jleach_jpl__mur-mrva_1756__2.0.19",
-        "jleach_jpl__mur-cog_1756__2.0.19",       # browse rasters, not L4
+        "someuser_jpl__mur-mrva_1756__2.0.18",
+        "someuser_jpl__mur-mrva_1756__2.0.19",
+        "someuser_jpl__mur-cog_1756__2.0.19",       # browse rasters, not L4
         "someone__mur-mrva_1756__2.0.19",
         "unrelated-collection",
     ])
@@ -525,40 +525,40 @@ def test_blank_collection_discovers_every_mrva_collection(fake_requests):
 
     assert fake.calls[0]["url"] == "https://stac.example/collections?limit=500"
     assert fake.posts[0]["json"]["collections"] == [
-        "jleach_jpl__mur-mrva_1756__2.0.18",
-        "jleach_jpl__mur-mrva_1756__2.0.19",
+        "someuser_jpl__mur-mrva_1756__2.0.18",
+        "someuser_jpl__mur-mrva_1756__2.0.19",
         "someone__mur-mrva_1756__2.0.19",
     ]
 
 
 def test_the_workspace_root_narrows_discovery_to_its_user(fake_requests):
     fake = fake_requests(_stac_response(), collections=[
-        "jleach_jpl__mur-mrva_1756__2.0.19",
+        "someuser_jpl__mur-mrva_1756__2.0.19",
         "someone__mur-mrva_1756__2.0.19",
     ])
     config = ViewerConfig(maap_stac_url="https://stac.example",
-                          maap_workspace_root="s3://maap-ops-workspace/jleach_jpl")
+                          maap_workspace_root="s3://maap-ops-workspace/someuser_jpl")
 
     MaapStacCatalog(config).search(datetime.date(2026, 3, 1),
                                    datetime.date(2026, 3, 1))
 
     assert fake.posts[0]["json"]["collections"] == [
-        "jleach_jpl__mur-mrva_1756__2.0.19"]
+        "someuser_jpl__mur-mrva_1756__2.0.19"]
 
 
 def test_a_team_bucket_root_needs_the_username_set(fake_requests):
     """s3://mur-sst names no user, so the username comes from maap_username;
     the root's last segment is never mistaken for one."""
-    collections = ["jleach_jpl__mur-mrva_1756__2.0.19",
+    collections = ["someuser_jpl__mur-mrva_1756__2.0.19",
                    "someone__mur-mrva_1756__2.0.19"]
     fake = fake_requests(_stac_response(), collections=collections)
     config = ViewerConfig(maap_stac_url="https://stac.example",
                           maap_workspace_root="s3://mur-sst",
-                          maap_username="jleach_jpl")
+                          maap_username="someuser_jpl")
     MaapStacCatalog(config).search(datetime.date(2026, 3, 1),
                                    datetime.date(2026, 3, 1))
     assert fake.posts[0]["json"]["collections"] == [
-        "jleach_jpl__mur-mrva_1756__2.0.19"]
+        "someuser_jpl__mur-mrva_1756__2.0.19"]
 
     assert MaapStacCatalog(ViewerConfig(
         maap_workspace_root="s3://mur-sst/maap"))._username() == ""
@@ -567,9 +567,9 @@ def test_a_team_bucket_root_needs_the_username_set(fake_requests):
 def test_a_pipeline_config_supplies_the_username(tmp_path):
     cfg = tmp_path / "config.maap.json"
     cfg.write_text(json.dumps({"maap": {"workspace_root": "s3://mur-sst",
-                                        "username": "jleach_jpl"}}))
+                                        "username": "someuser_jpl"}}))
     config = load_config(config_path=str(cfg), env={})
-    assert config.maap_username == "jleach_jpl"
+    assert config.maap_username == "someuser_jpl"
 
 
 def test_no_mrva_collections_means_no_search(fake_requests):

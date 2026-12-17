@@ -213,7 +213,7 @@ def dps_user_catalog(username: str) -> str:
     The route is `/catalogs/user-<username>`, NOT `/catalogs/<username>` as
     the tutorial states -- verified 2026-10-09: the bare form 404s and the
     `user-` prefix returns 200. The listing at /catalogs shows the ids
-    literally (`user-jleach_jpl`), which is how the real shape was found.
+    literally (`user-someuser_jpl`), which is how the real shape was found.
 
     This is the most useful single link the pipeline can print: it needs no
     knowledge of which algorithm version is current, so it keeps working

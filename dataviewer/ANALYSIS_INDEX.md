@@ -278,7 +278,7 @@ Result: Better contrast resistant to outliers
 
 ### Test Suite Location
 ```
-/Users/jleach/Documents/Development/MUR/mur/dataviewer/test_viewer.py
+dataviewer/test_viewer.py
 ```
 
 ### Test Coverage

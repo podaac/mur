@@ -567,12 +567,12 @@ def _ingested_l4(item_id="mur-l4-20261208-nrt"):
     ingest stamps, and the shared hrefs as properties."""
     return {
         "type": "Feature", "stac_version": "1.0.0", "id": item_id,
-        "collection": "jleach_jpl__mur-mrva_1756__2.0.21",
+        "collection": "someuser_jpl__mur-mrva_1756__2.0.21",
         "geometry": write_stac.GLOBAL_GEOMETRY, "bbox": [-180, -90, 180, 90],
         "properties": {
             "datetime": "2026-12-08T09:00:00Z", "mur:mode": "nrt",
             "created": "x", "processing:version": "2.0.21",
-            "maap-dps:username": "jleach_jpl", "maap-dps:tag": "t",
+            "maap-dps:username": "someuser_jpl", "maap-dps:tag": "t",
             "mur:shared_href": "s3://team/mur/l4/1km/2026/a.nc",
             "mur:shared_href_25km": "s3://team/mur/l4/25km/2026/b.nc",
         },

@@ -6,8 +6,8 @@ Usage:
     python collect_container_inputs.py --config config.json --date 2026-03-29
     python collect_container_inputs.py --config config.json --doy 88 --year 2026
     python collect_container_inputs.py --config config.json --date 2026-03-29 --list-only
-    python collect_container_inputs.py --config config.json --date 2026-03-29 --base-dir /data3/jleach
-    python collect_container_inputs.py --config config.json --rea --run-date 2026-06-01 --base-dir /data3/jleach
+    python collect_container_inputs.py --config config.json --date 2026-03-29 --base-dir /path/to/data
+    python collect_container_inputs.py --config config.json --rea --run-date 2026-06-01 --base-dir /path/to/data
 """
 
 import argparse

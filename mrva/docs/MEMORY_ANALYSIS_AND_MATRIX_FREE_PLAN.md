@@ -700,10 +700,10 @@ where:
 
 ## Appendix B: References
 
-- **Code:** `/Users/jleach/Documents/Development/MUR/mur/mrva/src/fortran/spmm.f`
-- **Documentation:** `/Users/jleach/Documents/Development/MUR/mur-internal/MRVA_ALGORITHM_ANALYSIS.md`
+- **Code:** `mrva/src/fortran/spmm.f`
+- **Documentation:** `../mur-internal/MRVA_ALGORITHM_ANALYSIS.md`
 - **Production:** 251GB RAM system (JPL internal)
-- **Test Data:** `/Users/jleach/Documents/Development/MUR/chl/csp/v01/2017/` (chlorophyll, different grid)
+- **Test Data:** `../chl/csp/v01/2017/` (chlorophyll, different grid)
 
 ---
 

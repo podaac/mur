@@ -58,7 +58,7 @@ L4_NAME_RE = re.compile(
     r"v(?P<gds>[\d.]+)-fv(?P<version>[\d.]+)\.nc4?$"
 )
 
-#: ``jleach_jpl__mur-mrva_1756__2.0.19`` -- how MAAP names the collection it
+#: ``someuser_jpl__mur-mrva_1756__2.0.19`` -- how MAAP names the collection it
 #: ingests a mur-mrva job's catalog.json into. Same shape utils/mur_stac.py
 #: matches; only mur-mrva carries L4 granules.
 MRVA_COLLECTION_RE = re.compile(

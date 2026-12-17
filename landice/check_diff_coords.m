@@ -1,7 +1,7 @@
 % Check coordinates of mask differences
 
 % Read the p01 landmask file
-landmask_file = '/Users/jleach/Documents/Development/MUR/mur/landice/input/grids/maskGLOBp01deg.gds';
+landmask_file = 'landice/input/grids/maskGLOBp01deg.gds';
 
 f = fopen(landmask_file, 'r');
 

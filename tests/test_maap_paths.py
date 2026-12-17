@@ -202,11 +202,11 @@ def test_the_granule_name_is_generated_not_copied():
 # --- username --------------------------------------------------------------
 
 @pytest.mark.parametrize("maap,expected", [
-    ({"workspace_root": "s3://maap-ops-workspace/jleach_jpl/"}, "jleach_jpl"),
+    ({"workspace_root": "s3://maap-ops-workspace/someuser_jpl/"}, "someuser_jpl"),
     # A team bucket's root names a bucket or folder, never a person.
     ({"workspace_root": "s3://mur-sst"}, None),
     ({"workspace_root": "s3://mur-sst/maap"}, None),
-    ({"workspace_root": "s3://mur-sst", "username": "jleach_jpl"}, "jleach_jpl"),
+    ({"workspace_root": "s3://mur-sst", "username": "someuser_jpl"}, "someuser_jpl"),
     ({"workspace_root": "s3://maap-ops-workspace/a", "username": "b"}, "b"),
     ({"workspace_root": "s3://maap-ops-workspace/<username>"}, None),
     ({"workspace_root": "s3://mur-sst", "username": "<username>"}, None),

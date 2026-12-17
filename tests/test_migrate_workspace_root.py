@@ -15,7 +15,7 @@ spec.loader.exec_module(migrate)
 
 from mur_maap.workspace import WorkspacePath   # noqa: E402
 
-OLD = "s3://maap-ops-workspace/jleach_jpl"
+OLD = "s3://maap-ops-workspace/someuser_jpl"
 NEW = "s3://team-mur-data"
 T0 = datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc)
 T1 = datetime.datetime(2026, 11, 2, tzinfo=datetime.timezone.utc)
@@ -61,7 +61,7 @@ class FakeWorkspace:
         return self._s3
 
     def path(self):
-        return WorkspacePath("maap-ops-workspace", "jleach_jpl")
+        return WorkspacePath("maap-ops-workspace", "someuser_jpl")
 
     def org_path(self, match=None):
         self.matched = match
@@ -78,10 +78,10 @@ def item(root):
 def populated():
     src = "maap-ops-workspace"
     return FakeS3({
-        (src, "jleach_jpl/mur/l4/2026/315nrt/a.nc"): (b"x" * 10, T0),
-        (src, "jleach_jpl/mur/stac/items/2026/315nrt.json"): (item(OLD), T0),
-        (src, "jleach_jpl/dps_output/mur-mrva_1756/2.0.20/a.nc"): (b"y", T0),
-        (src, "jleach_jpl/mur-old/keep.nc"): (b"z", T0),
+        (src, "someuser_jpl/mur/l4/2026/315nrt/a.nc"): (b"x" * 10, T0),
+        (src, "someuser_jpl/mur/stac/items/2026/315nrt.json"): (item(OLD), T0),
+        (src, "someuser_jpl/dps_output/mur-mrva_1756/2.0.20/a.nc"): (b"y", T0),
+        (src, "someuser_jpl/mur-old/keep.nc"): (b"z", T0),
     })
 
 

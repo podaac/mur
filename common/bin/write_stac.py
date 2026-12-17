@@ -132,7 +132,7 @@ UNITS = {
 #
 # WHAT SURVIVES INGEST, AND WHAT DOES NOT
 #   Verified against a real ingested collection on 2026-10-09
-#   (jleach_jpl__mur-mrva_1756__2.0.14): title, description, extent, license
+#   (someuser_jpl__mur-mrva_1756__2.0.14): title, description, extent, license
 #   and renders all came through unchanged. Only the ID is rewritten. Three
 #   more fields are preserved on other users' collections and so are included
 #   here -- keywords and providers. item_assets is NOT used; see
@@ -515,7 +515,7 @@ def versioned_title(title, published_collection):
     The version is not otherwise visible from inside a job: MAAP stamps
     processing:version on ingest, the container never sees it. But the
     published collection id the orchestrator passes in ends in it --
-    jleach_jpl__mur-cog_1756__2.0.19 -- so where that is known, so is the
+    someuser_jpl__mur-cog_1756__2.0.19 -- so where that is known, so is the
     version. Where it is not, the title is left exactly as it was rather
     than guessed at.
     """

@@ -239,7 +239,7 @@ def test_the_registered_name_carries_a_suffix_maap_assigns():
     at registration and appears nowhere in this repo, so it has to be read
     off a path the job already returned.
     """
-    href = ("s3://maap-ops-workspace/jleach_jpl/dps_output/mur-mrva_1756/"
+    href = ("s3://maap-ops-workspace/someuser_jpl/dps_output/mur-mrva_1756/"
             "2.0.14/2026/10/09/17/50/27/869901/netcdf/x.nc")
     assert stac.registered_algorithm(href) == "mur-mrva_1756"
     assert stac.module_of("mur-mrva_1756") == "mur-mrva"
@@ -262,12 +262,12 @@ def test_the_collection_id_uses_the_registered_name_suffix_and_all():
     """The regression this function was written wrong for once.
 
     Verified against the live catalogue on 2026-10-09: the real id is
-    jleach_jpl__mur-mrva_1756__2.0.14. Building it from the bare module name
-    produced jleach_jpl__mur-mrva__2.0.14, which does not exist, so every
+    someuser_jpl__mur-mrva_1756__2.0.14. Building it from the bare module name
+    produced someuser_jpl__mur-mrva__2.0.14, which does not exist, so every
     link printed after a successful run was dead.
     """
-    assert (stac.dps_collection_id("jleach_jpl", "mur-mrva_1756", "2.0.14")
-            == "jleach_jpl__mur-mrva_1756__2.0.14")
+    assert (stac.dps_collection_id("someuser_jpl", "mur-mrva_1756", "2.0.14")
+            == "someuser_jpl__mur-mrva_1756__2.0.14")
 
 
 def test_the_user_catalog_route_carries_the_user_prefix():
@@ -275,19 +275,19 @@ def test_the_user_catalog_route_carries_the_user_prefix():
 
     Verified against the live service 2026-10-09: the bare form 404s, the
     prefixed form returns 200, and /catalogs lists the ids literally as
-    `user-jleach_jpl`. Asserted because the documented spelling is the one a
+    `user-someuser_jpl`. Asserted because the documented spelling is the one a
     reader would reach for.
     """
-    assert (stac.dps_user_catalog("jleach_jpl")
-            == "https://dps-stac.maap-project.org/catalogs/user-jleach_jpl")
-    assert stac.dps_user_catalog_browser("jleach_jpl").endswith(
-        "/catalogs/user-jleach_jpl")
+    assert (stac.dps_user_catalog("someuser_jpl")
+            == "https://dps-stac.maap-project.org/catalogs/user-someuser_jpl")
+    assert stac.dps_user_catalog_browser("someuser_jpl").endswith(
+        "/catalogs/user-someuser_jpl")
 
 
 def test_the_user_catalog_url_needs_no_version():
     """Which is the point of printing it: it survives the version bumps that
     fork a new collection every time."""
-    url = stac.dps_user_catalog("jleach_jpl")
+    url = stac.dps_user_catalog("someuser_jpl")
     assert "2.0" not in url and "mur-" not in url
 
 

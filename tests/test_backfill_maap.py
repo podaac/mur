@@ -160,9 +160,9 @@ def test_a_missing_ledger_is_empty_not_an_error(tmp_path):
 def test_only_this_users_mrva_collections_are_searched(monkeypatch):
     """A cog collection has no mrva items, and another user's are not ours."""
     body = {"collections": [
-        {"id": "jleach_jpl__mur-mrva_1756__2.0.18"},
-        {"id": "jleach_jpl__mur-mrva_1756__2.0.19"},
-        {"id": "jleach_jpl__mur-cog_1756__2.0.19"},
+        {"id": "someuser_jpl__mur-mrva_1756__2.0.18"},
+        {"id": "someuser_jpl__mur-mrva_1756__2.0.19"},
+        {"id": "someuser_jpl__mur-cog_1756__2.0.19"},
         {"id": "someone__mur-mrva_9999__1.0.0"},
     ]}
 
@@ -174,9 +174,9 @@ def test_only_this_users_mrva_collections_are_searched(monkeypatch):
     monkeypatch.setattr(backfill.json, "load", lambda fh: body)
     monkeypatch.setattr(backfill.urllib.request, "urlopen",
                         lambda *a, **k: _Resp())
-    assert backfill.mrva_collections("jleach_jpl") == [
-        "jleach_jpl__mur-mrva_1756__2.0.18",
-        "jleach_jpl__mur-mrva_1756__2.0.19",
+    assert backfill.mrva_collections("someuser_jpl") == [
+        "someuser_jpl__mur-mrva_1756__2.0.18",
+        "someuser_jpl__mur-mrva_1756__2.0.19",
     ]
 
 

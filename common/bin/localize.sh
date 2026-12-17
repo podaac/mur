@@ -17,7 +17,7 @@
 #           are minted once (maap_credentials.py --workspace) and used for
 #           every bucket MAAP lists in authorized_s3_paths -- the account's
 #           workspace and its team (org) buckets. A DPS node's EC2 role has
-#           NO access to team buckets; reading s3://nasa-maap-mur-sst as the
+#           NO access to team buckets; reading s3://team-bucket as the
 #           node returns 403 on every key. Buckets not on that list, and
 #           every bucket when MAAP_PGT is unset (a local run), go through the
 #           standard AWS chain as before.

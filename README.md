@@ -470,15 +470,16 @@ sudo usermod -aG docker $USER
 
 ---
 
-### Logging into JPL Artifactory
+### Logging into your organization's registry
 
-Once Docker is set up, you can pull images from the JPL Artifactory:
+Once Docker is set up, you can pull images from your organization's
+registry (for example an internal Artifactory):
 
 ```bash
-docker login artifactory.jpl.nasa.gov
+docker login <your-registry-host>
 ```
 
-Enter your JPL username and Artifactory API token when prompted.
+Enter your username and registry API token when prompted.
 
 ---
 

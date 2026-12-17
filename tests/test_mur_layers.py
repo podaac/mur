@@ -67,7 +67,7 @@ def test_layer_urls_address_the_cog_with_its_render():
     assert "magma" in url
 
 
-def _collection(module, version, user="jleach_jpl"):
+def _collection(module, version, user="someuser_jpl"):
     return {"id": f"{user}__{module}_1756__{version}", "module": module,
             "version": version, "title": ""}
 
@@ -87,8 +87,8 @@ def test_only_the_newest_cog_version_by_default():
 def test_username_comes_from_the_pipeline_config(tmp_path):
     config = tmp_path / "config.maap.json"
     config.write_text(json.dumps(
-        {"maap": {"workspace_root": "s3://maap-ops-workspace/jleach_jpl/"}}))
-    assert mur_layers._username_from_config(config) == "jleach_jpl"
+        {"maap": {"workspace_root": "s3://maap-ops-workspace/someuser_jpl/"}}))
+    assert mur_layers._username_from_config(config) == "someuser_jpl"
 
 
 def test_a_placeholder_or_missing_config_names_no_user(tmp_path):
@@ -104,5 +104,5 @@ def test_a_team_bucket_config_names_its_user_explicitly(tmp_path):
     config.write_text(json.dumps({"maap": {"workspace_root": "s3://mur-sst"}}))
     assert mur_layers._username_from_config(config) is None
     config.write_text(json.dumps(
-        {"maap": {"workspace_root": "s3://mur-sst", "username": "jleach_jpl"}}))
-    assert mur_layers._username_from_config(config) == "jleach_jpl"
+        {"maap": {"workspace_root": "s3://mur-sst", "username": "someuser_jpl"}}))
+    assert mur_layers._username_from_config(config) == "someuser_jpl"

@@ -92,3 +92,13 @@ log_*.txt
 
 # Backfill progress record (utils/backfill_mur_maap.py --ledger)
 backfill_ledger.jsonl
+
+# Comparison and scan outputs. They are made from production files, carry
+# prod paths, host details and data, and belong in the team bucket or on
+# local disk, not in a public repo.
+maap_vs_prod_*/
+regress_*/
+*_l2plist_scan_*.json
+l2plist_ranking.json
+L2P_orphan_report.html
+config.container.json

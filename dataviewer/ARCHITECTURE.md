@@ -5,7 +5,7 @@
 The MUR dataviewer is a comprehensive Python visualization tool for browsing and analyzing SST (Sea Surface Temperature) processing data files. It supports 10+ binary formats and NetCDF files with intelligent rendering strategies optimized for datasets ranging from thousands to millions of points.
 
 **Key Characteristics:**
-- Location: `/Users/jleach/Documents/Development/MUR/mur/dataviewer/`
+- Location: `dataviewer/`
 - Entry point: `mur-viewer` command (via `/mur/.venv/bin/mur-viewer`)
 - 3 core modules: `fortran_io.py`, `format_readers.py`, `dataviewer.py`
 - ~1,500 lines of code (main module)
@@ -17,7 +17,7 @@ The MUR dataviewer is a comprehensive Python visualization tool for browsing and
 ## 1. Directory Structure
 
 ```
-/Users/jleach/Documents/Development/MUR/mur/dataviewer/
+dataviewer/
 ├── __init__.py              # Module exports (v1.0.0)
 ├── __pycache__/             # Compiled Python modules
 ├── dataviewer.py            # Main CLI application (62.9 KB)
@@ -655,7 +655,7 @@ test_fortran_io()           # Record reading
 
 **Test Data Location:**
 ```
-/Users/jleach/Documents/Development/MUR/mur/landice/tests/truth-data/
+landice/tests/truth-data/
 ```
 
 ---

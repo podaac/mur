@@ -130,7 +130,7 @@ def test_the_first_working_candidate_is_used(monkeypatch):
 # --- workspace / team-bucket credentials ----------------------------------
 #
 # A DPS node's EC2 role has no access to team buckets, so a job reading
-# s3://nasa-maap-mur-sst got 403 on every key. MAAP's answer is that the code
+# s3://team-bucket got 403 on every key. MAAP's answer is that the code
 # mints workspace credentials itself. Response shape per
 # docs.maap-project.org .../accessing_bucket_data.html.
 
@@ -138,9 +138,9 @@ WS_BODY = {
     "credentials": {"aws_access_key_id": "A", "aws_secret_access_key": "S",
                     "aws_session_token": "T", "expires_at": "2026-12-08T18:00:00Z"},
     "authorized_s3_paths": [
-        {"bucket": "maap-ops-workspace", "prefix": "jleach", "type": "workspace",
-         "uri": "s3://maap-ops-workspace/jleach", "access": "read_write"},
-        {"uri": "s3://nasa-maap-mur-sst/", "type": "org", "access": "read_write"},
+        {"bucket": "maap-ops-workspace", "prefix": "someuser", "type": "workspace",
+         "uri": "s3://maap-ops-workspace/someuser", "access": "read_write"},
+        {"uri": "s3://team-bucket/", "type": "org", "access": "read_write"},
     ],
 }
 
@@ -166,7 +166,7 @@ def test_workspace_credentials_name_their_buckets_from_bucket_or_uri(monkeypatch
     monkeypatch.setattr(creds, "_get", lambda url, headers, timeout=60: WS_BODY)
     monkeypatch.setattr(creds, "_service_token", lambda host: "svc")
     out = creds.fetch_workspace("api.maap-project.org", "jwt:abc")
-    assert out["buckets"] == ["maap-ops-workspace", "nasa-maap-mur-sst"]
+    assert out["buckets"] == ["maap-ops-workspace", "team-bucket"]
 
 
 def test_workspace_credentials_without_paths_are_refused(monkeypatch):
@@ -185,7 +185,7 @@ def test_workspace_exports_are_prefixed_and_list_buckets(monkeypatch, tmp_path, 
                        "--cache-dir", str(tmp_path)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "export MUR_WS_AWS_ACCESS_KEY_ID=A" in lines
-    assert 'export MUR_WS_BUCKETS="maap-ops-workspace nasa-maap-mur-sst"' in lines
+    assert 'export MUR_WS_BUCKETS="maap-ops-workspace team-bucket"' in lines
     assert not any(l.startswith("export AWS_") for l in lines), \
         "workspace credentials must not overwrite the DAAC/ambient set"
 

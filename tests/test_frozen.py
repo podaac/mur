@@ -18,14 +18,14 @@ RUN = datetime.date(2026, 10, 24)
 T1 = RUN - datetime.timedelta(days=1)
 T2 = RUN - datetime.timedelta(days=2)
 T4 = RUN - datetime.timedelta(days=4)
-ROOT = "s3://nasa-maap-mur-sst/regression/20261024"
+ROOT = "s3://team-bucket/regression/20261024"
 
 
 def case_data():
     days = {fz.tag(RUN - datetime.timedelta(days=k)):
             {"date": (RUN - datetime.timedelta(days=k)).isoformat(),
              "mode": "rea" if k == 4 else "nrt"} for k in (4, 3, 2, 1)}
-    pool = "s3://nasa-maap-mur-sst/regression/l2p_pool"
+    pool = "s3://team-bucket/regression/l2p_pool"
     granules = {s: {fz.tag(d): [f"{pool}/{s}/m{s}{fz.tag(d)}/g_{s}_{fz.tag(d)}.nc"]
                     for d in (T2, T1, RUN)} for s in ("AMSR2R", "MODISA")}
     return {"schema": 1, "run_date": RUN.isoformat(), "days": days,
@@ -117,7 +117,7 @@ def test_missing_landice_is_an_error_not_a_live_fetch():
 
 def test_replay_never_shares_to_the_team_bucket():
     orch, client, _ = orchestrator("chained")
-    orch.config["maap"]["team_bucket"] = "s3://nasa-maap-mur-sst"
+    orch.config["maap"]["team_bucket"] = "s3://team-bucket"
     assert orch.team_root is None
 
 

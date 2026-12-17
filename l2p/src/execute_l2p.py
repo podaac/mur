@@ -51,7 +51,7 @@ SENSORS = {
     "MODISA": {"collection_name": ("MODIS_A-JPL-L2P-v2019.0",), "region": "Global", "La": 2, "Lb": 12, "day_range": (12, 1), "stable": 2},
     "MODIST": {"collection_name": ("MODIS_T-JPL-L2P-v2019.0",), "region": "Global", "La": 2, "Lb": 12, "day_range": (12, 1), "stable": 3}
 }
-TMP_DIR = "/data3/tebaldi/mur/workspace/data/tmp"
+TMP_DIR = os.environ.get("TMP_DIR", "/path/to/mur/workspace/data/tmp")
 
 
 # Logger

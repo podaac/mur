@@ -1293,8 +1293,8 @@ def test_stac_links_name_the_team_collections(orchestrator, caplog):
 
 def test_a_team_bucket_root_falls_back_to_the_clients_username(orchestrator):
     orchestrator.config.setdefault("maap", {})["workspace_root"] = "s3://mur-sst"
-    orchestrator.client.username = "jleach_jpl"
-    assert orchestrator.username == "jleach_jpl"
+    orchestrator.client.username = "someuser_jpl"
+    assert orchestrator.username == "someuser_jpl"
 
 
 def test_a_team_bucket_root_never_becomes_the_username(orchestrator):
